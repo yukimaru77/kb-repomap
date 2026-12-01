@@ -381,6 +381,24 @@ class GitStoreTest(unittest.TestCase):
         tail = commands[0][commands[0].index("--no-mint"):]
         self.assertEqual(tail[1:], ["--exclude", "tests", "--exclude", "ui"])
 
+    def test_store_ignore_files_are_excluded_from_builds_without_copying_into_info(self):
+        kb_store.publish(self.store1, "example", {**self.info, "exclude": ["tests"]}, self.json)
+        work = self.root / "store1-work"
+        kb_store.run(["git", "clone", "--quiet", self.store1["url"], str(work)])
+        (work / "example" / kb_store.IGNORE_FILES).write_text("# not application code\n.agents\n*.md\n")
+        kb_store.git(work, "add", ".")
+        kb_store.git(work, "commit", "-qm", "Ignore files")
+        kb_store.git(work, "push", "--quiet", "origin", "HEAD")
+        loaded = kb_store.find_kb(self.config, "example", download=False)
+
+        with mock.patch.object(kb_cli, "rebuild", return_value=self.json) as rebuild, \
+             mock.patch.object(kb_cli, "window_knowledge", return_value=None), \
+             contextlib.redirect_stdout(io.StringIO()):
+            kb_cli.create_kb("example", loaded, self.head, self.config)
+
+        self.assertEqual(rebuild.call_args.args[1]["exclude"], ["tests", ".agents", "*.md"])
+        self.assertEqual(kb_store.find_kb(self.config, "example", download=False)["info"]["exclude"], ["tests"])
+
     def test_register_does_not_replace_existing_kb_or_its_metadata(self):
         kb_store.write_config(self.config)
         revision = kb_store.publish(self.store1, "example", self.info, self.json)
