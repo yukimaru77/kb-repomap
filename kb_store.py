@@ -7,7 +7,6 @@ import re
 import subprocess
 import sys
 import tempfile
-from fnmatch import fnmatchcase
 from kb_api import COMPACTION_TYPES
 from kb_items import dump_items, load_items
 
@@ -156,8 +155,14 @@ IGNORE_SECTIONS = "ignore-sections.txt"
 
 
 def section_patterns(text):
-    """Section name patterns (fnmatch, one per line); blank lines and `#` comments are skipped."""
+    """Section name patterns, one per line; blank lines and `#` comments are skipped."""
     return [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+
+
+def section_matches(name, pattern):
+    """`*` matches any run of characters and `?` one character; everything else is literal and case-sensitive."""
+    regex = "".join(".*" if char == "*" else "." if char == "?" else re.escape(char) for char in pattern)
+    return re.fullmatch(regex, name, re.DOTALL) is not None
 
 
 def section_names(info):
@@ -183,9 +188,9 @@ def session_kb(loaded):
     if not names:
         raise ValueError(f"{IGNORE_SECTIONS} はセクション（windows と pack_manifest）を記録したKBにだけ使えます")
     for pattern in patterns:
-        if not any(fnmatchcase(name, pattern) for name in names.values()):
+        if not any(section_matches(name, pattern) for name in names.values()):
             print(f"warning: {IGNORE_SECTIONS} の「{pattern}」に一致するセクションがありません", file=sys.stderr, flush=True)
-    ignored = frozenset(blob for blob, name in names.items() if any(fnmatchcase(name, p) for p in patterns))
+    ignored = frozenset(blob for blob, name in names.items() if any(section_matches(name, p) for p in patterns))
     items = load_items(loaded["jsonl"])
     kept = [item for item in items if not (item.get("type") in COMPACTION_TYPES and item.get("id") in ignored)]
     if not any(item.get("type") in COMPACTION_TYPES for item in kept):
