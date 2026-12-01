@@ -74,7 +74,7 @@ class CodexKbTextTest(unittest.TestCase):
         self.assertIn("## KB section 2/2", text)
 
     def test_section_titles_come_from_windows_when_counts_match(self):
-        files = [("a/raw.txt", "A"), ("b/raw.txt", "B")]
+        files = [(None, "a/raw.txt", "A"), (None, "b/raw.txt", "B")]
         named = kb_claude.window_sections({"info": {"windows": [{"name": "Billing"}, {"name": "Keys"}]}}, files)
         self.assertTrue(named[0].startswith("## KB section 1/2: Billing\n"))
         self.assertTrue(named[1].startswith("## KB section 2/2: Keys\n"))

@@ -78,7 +78,7 @@ def claude_latest_session(workspace, env=None):
 # --- KB material from a binding -----------------------------------------
 
 def _loaded(config, record):
-    return store.find_kb(config, record["name"], record.get("store"), filename=record["file"])
+    return store.session_kb(store.find_kb(config, record["name"], record.get("store"), filename=record["file"]))
 
 
 def codex_items(config, record):

@@ -326,6 +326,83 @@ class StoreDeveloperTests(unittest.TestCase):
                           if item != developer_item(kb_codex.REMOTE_SEED_TEXT)]
                     self.assertEqual(kb, self.blobs)
 
+    def publish_sections(self):
+        """Republish `example` with two named sections and their decrypted plaintext."""
+        blobs = [{"type": "compaction", "id": "cmp_keep", "encrypted_content": "keep"},
+                 {"type": "compaction", "id": "cmp_skip", "encrypted_content": "skip"}]
+        dump_items(self.snapshot, blobs)
+        info = {**self.info,
+                "windows": [{"name": "Billing", "files": ["a.ts"]},
+                            {"name": "Pricing research (part 1)", "files": ["b.md"]}],
+                "pack_manifest": {"packs": [{"files": ["a.ts"], "blob_ids": ["cmp_keep"]},
+                                            {"files": ["b.md"], "blob_ids": ["cmp_skip"]}]}}
+        kb_store.publish(self.store, "example", info, self.snapshot)
+        kb_store.git(self.work, "pull", "--quiet", "--ff-only", "origin", "main")
+        decrypt = self.work / "example" / "decrypt" / "latest"
+        for index, (blob, text) in enumerate([("cmp_keep", "billing knowledge"),
+                                              ("cmp_skip", "pricing research")], 1):
+            (decrypt / f"{index:02d}-{blob}").mkdir(parents=True)
+            (decrypt / f"{index:02d}-{blob}" / "raw.txt").write_text(text + "\n")
+        (decrypt / "manifest.json").write_text(json.dumps({"blobs": [
+            {"directory": "01-cmp_keep", "blob_id": "cmp_keep"},
+            {"directory": "02-cmp_skip", "blob_id": "cmp_skip"}]}))
+        kb_store.git(self.work, "add", "--", "example/decrypt")
+        kb_store.git(self.work, "commit", "-qm", "Publish decrypted sections")
+        kb_store.git(self.work, "push", "--quiet", "origin", "main")
+        return blobs
+
+    def set_ignored_sections(self, text):
+        kb_store.git(self.work, "pull", "--quiet", "--ff-only", "origin", "main")
+        (self.work / "example" / kb_store.IGNORE_SECTIONS).write_text(text, encoding="utf-8")
+        kb_store.git(self.work, "add", "--", f"example/{kb_store.IGNORE_SECTIONS}")
+        kb_store.git(self.work, "commit", "-qm", "Ignore sections")
+        kb_store.git(self.work, "push", "--quiet", "origin", "main")
+
+    def test_ignored_sections_are_left_out_of_every_launch_path(self):
+        self.publish_sections()
+        self.set_ignored_sections("# research is not needed in sessions\nPricing research*\n")
+        stored = kb_store.find_kb(self.config, "example")["jsonl"].read_bytes()
+
+        for plaintext in (True, False):
+            for remote in (False, True):
+                for native in (False, True):
+                    with self.subTest(plaintext=plaintext, remote=remote, native=native), \
+                         mock.patch.dict(os.environ, {"KB_CODEX_KB": "" if plaintext else "blobs"}):
+                        injected, bound = self.launch_items(remote=remote, native=native)
+
+                        sent = json.dumps(injected + bound, ensure_ascii=False)
+                        self.assertIn("billing knowledge" if plaintext else "cmp_keep", sent)
+                        self.assertNotIn("cmp_skip", sent)
+                        self.assertNotIn("pricing research", sent)
+        self.assertEqual(kb_store.find_kb(self.config, "example")["jsonl"].read_bytes(), stored)
+
+    def test_ignored_sections_are_left_out_of_decrypted_text(self):
+        import kb_claude
+        self.publish_sections()
+        self.set_ignored_sections("Pricing research*\n")
+        loaded = kb_store.find_kb(self.config, "example")
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            context = kb_claude.build_context(kb_store.session_kb(loaded), "example", "latest.json")
+
+        self.assertIn("## KB section 1/1: Billing", context)
+        self.assertIn("billing knowledge", context)
+        self.assertNotIn("pricing research", context)
+
+    def test_unmatched_pattern_warns_and_ignoring_everything_fails(self):
+        self.publish_sections()
+        self.set_ignored_sections("Renamed section\n")
+        warnings = io.StringIO()
+
+        with contextlib.redirect_stderr(warnings):
+            loaded = kb_store.session_kb(kb_store.find_kb(self.config, "example"))
+
+        self.assertIn("「Renamed section」に一致するセクションがありません", warnings.getvalue())
+        self.assertEqual(loaded["ignored_blob_ids"], frozenset())
+        self.set_ignored_sections("*\n")
+        with self.assertRaisesRegex(ValueError, "すべてのセクション"), contextlib.redirect_stderr(io.StringIO()):
+            kb_store.session_kb(kb_store.find_kb(self.config, "example"))
+
     def test_loader_uses_explicit_text_only_and_does_not_read_adjacent_dev(self):
         (self.snapshot.parent / "dev.txt").write_text("Do not auto-import adjacent files.\n")
         original = self.snapshot.read_bytes()

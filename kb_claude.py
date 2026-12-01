@@ -7,21 +7,40 @@ import kb_store as store
 import kb_developer
 
 
+def _decrypt_manifest(repo, revision, prefix):
+    shown = store.git(repo, "show", f"{revision}:{prefix}/manifest.json", check=False)
+    try:
+        return json.loads(shown.stdout) if shown.returncode == 0 else None
+    except ValueError:
+        return None
+
+
 def _decrypt_files(loaded, name, filename):
-    """Return the selected plaintext files from the KB store."""
+    """Return (blob ID or None, path, text) of the selected plaintext files from the KB store.
+
+    Sections listed in ignore-sections.txt are left out. The blob ID comes from
+    the decrypt manifest; without one the sections cannot be told apart."""
     repo, revision, _branch = store.sync_store(loaded["store"])
     prefix = f"{name}/decrypt/{Path(filename).stem}"
     listing = store.git(repo, "ls-tree", "-r", "--name-only", revision, prefix).stdout.splitlines()
     present = set(listing)
+    manifest = _decrypt_manifest(repo, revision, prefix) or {}
+    blob_of = {item.get("directory"): item.get("blob_id") for item in manifest.get("blobs", [])}
+    ignored = loaded.get("ignored_blob_ids") or frozenset()
     files = []
     for relative in listing:
         if not relative.endswith("/raw.txt"):
+            continue
+        blob_id = blob_of.get(relative[len(prefix) + 1:].split("/", 1)[0])
+        if ignored and blob_id is None:
+            raise ValueError(f"復号済みKBのmanifestが無いため、{store.IGNORE_SECTIONS} を適用できません: {prefix}")
+        if blob_id in ignored:
             continue
         # Prefer the meta-stripped text (conversation/instruction lines removed) when published.
         knowledge = relative[: -len("raw.txt")] + "knowledge.txt"
         chosen = knowledge if knowledge in present else relative
         text = store.git(repo, "show", f"{revision}:{chosen}").stdout
-        files.append((chosen, text))
+        files.append((blob_id, chosen, text))
     return files
 
 
@@ -32,12 +51,15 @@ SCOPE_NOTE = ("Aliases, abbreviations and shorthand defined inside this section 
 def window_sections(loaded, files):
     """Each plaintext wrapped as a numbered section that bounds the scope of its own aliases.
 
-    Section names come from the KB's domain windows when their count matches the plaintext files."""
-    windows = (loaded.get("info") or {}).get("windows") or []
+    Section names come from the KB's domain windows: by blob ID, or by position when only the
+    count of windows matches the plaintext files."""
+    info = loaded.get("info") or {}
+    windows = info.get("windows") or []
+    names = store.section_names(info)
     total = len(files)
     sections = []
-    for index, (_path, text) in enumerate(files, 1):
-        title = windows[index - 1].get("name") if len(windows) == total else None
+    for index, (blob_id, _path, text) in enumerate(files, 1):
+        title = names.get(blob_id) or (windows[index - 1].get("name") if len(windows) == total else None)
         heading = f"## KB section {index}/{total}" + (f": {title}" if title else "")
         sections.append(f"{heading}\n> {SCOPE_NOTE}\n\n{text.strip()}\n\n## End of KB section {index}/{total}")
     return sections
@@ -54,13 +76,10 @@ def codex_kb_text(loaded, name, filename):
     if not blob_ids:
         return None
     repo, revision, _branch = store.sync_store(loaded["store"])
-    prefix = f"{name}/decrypt/{Path(filename).stem}"
-    shown = store.git(repo, "show", f"{revision}:{prefix}/manifest.json", check=False)
-    try:
-        manifest = json.loads(shown.stdout) if shown.returncode == 0 else None
-    except ValueError:
-        manifest = None
-    if not manifest or [blob.get("blob_id") for blob in manifest.get("blobs", [])] != blob_ids:
+    manifest = _decrypt_manifest(repo, revision, f"{name}/decrypt/{Path(filename).stem}")
+    ignored = loaded.get("ignored_blob_ids") or frozenset()
+    if not manifest or [blob.get("blob_id") for blob in manifest.get("blobs", [])
+                        if blob.get("blob_id") not in ignored] != blob_ids:
         return None
     files = _decrypt_files(loaded, name, filename)
     if len(files) != len(blob_ids):
@@ -88,7 +107,7 @@ def start(args, config):
     if any(token == "--session-id" or token.startswith("--session-id=") for token in args.claude_args):
         raise ValueError("--session-id はkbが作成するため、Claude側では指定しないでください")
     additions = kb_developer.read_additions(args)
-    loaded = store.find_kb(config, args.name, args.store, filename=args.file)
+    loaded = store.session_kb(store.find_kb(config, args.name, args.store, filename=args.file))
     loaded = {**loaded, "developer_text": kb_developer.append_text(loaded.get("developer_text"), additions)}
     context = build_context(loaded, args.name, args.file)
     workspace = Path(args.workspace).expanduser().resolve()

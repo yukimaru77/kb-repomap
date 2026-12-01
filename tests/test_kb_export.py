@@ -53,7 +53,7 @@ class ExportTest(unittest.TestCase):
                 mock.patch.object(kb_cli, "load_session_items") as items, \
                 contextlib.redirect_stdout(output):
             kb_cli.main(["export", "example", "--store", "research", "--file", "v2", "--decrypted"])
-        build.assert_called_once_with(loaded, "example", "v2.json")
+        build.assert_called_once_with({**loaded, "ignored_blob_ids": frozenset()}, "example", "v2.json")
         items.assert_not_called()
         self.assertEqual(json.loads(output.getvalue()), {
             "version": 2, "kind": "decrypted", "name": "example", "store": "research",
