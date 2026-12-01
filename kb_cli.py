@@ -303,6 +303,11 @@ def create_kb(name, loaded, commit, config, filename="latest.json", *, previous=
         build_info = {**base_info, "previous_windows": previous_windows}
     else:
         build_info = base_info
+    ignored_files = loaded.get("ignored_files") or []
+    if ignored_files:
+        # The store file is the single source; it is not copied into info.json.
+        print(f"除外（{store.IGNORE_FILES}）: " + ", ".join(ignored_files), flush=True)
+        build_info = {**build_info, "exclude": [*build_info.get("exclude", []), *ignored_files]}
     if not base_info.get("windows") and previous_windows is None:
         knowledge = window_knowledge(config, name, loaded["store"]["name"], filename, previous)
     jsonl = rebuild(name, build_info, commit, config, previous,

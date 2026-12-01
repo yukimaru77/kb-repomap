@@ -113,6 +113,9 @@ def find_kb(config, name, selected=None, *, download=True, filename="latest.json
         destination = None
         developer_text = None
         ignored_sections = []
+        # Read for builds too: create and rebuild leave these files out of the KB.
+        ignore = git(repo, "show", f"{revision}:{name}/{IGNORE_FILES}", check=False)
+        ignored_files = pattern_lines(ignore.stdout) if ignore.returncode == 0 else []
         if download:
             if not source_revision(info):
                 if info.get("source_kind") == "paper":
@@ -131,10 +134,10 @@ def find_kb(config, name, selected=None, *, download=True, filename="latest.json
                 developer_text = developer.stdout
             ignore = git(repo, "show", f"{revision}:{name}/{IGNORE_SECTIONS}", check=False)
             if ignore.returncode == 0:
-                ignored_sections = section_patterns(ignore.stdout)
+                ignored_sections = pattern_lines(ignore.stdout)
         return {"store": store, "store_revision": revision, "store_branch": branch,
                 "info": info, "jsonl": destination, "developer_text": developer_text,
-                "ignored_sections": ignored_sections}
+                "ignored_sections": ignored_sections, "ignored_files": ignored_files}
     raise ValueError(f"KBが見つかりません: {name} / {filename}")
 
 
@@ -152,10 +155,11 @@ def verify_source_commit(info):
 
 
 IGNORE_SECTIONS = "ignore-sections.txt"
+IGNORE_FILES = "ignore-files.txt"
 
 
-def section_patterns(text):
-    """Section name patterns, one per line; blank lines and `#` comments are skipped."""
+def pattern_lines(text):
+    """Patterns, one per line; blank lines and `#` comments are skipped."""
     return [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
 
 
