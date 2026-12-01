@@ -280,7 +280,7 @@ class WiringTests(FakeMitmdump):
         with mock.patch.object(kb_native, "RemoteKB", return_value=remote), \
              mock.patch.object(kb_native.proxy, "run_client",
                                side_effect=lambda c, e, w, r=None: self.runner(c, e, w).returncode):
-            code = kb_native.run(args, {}, Path("kb.json"), self.dir, "")
+            code = kb_native.run(args, {}, Path("kb.json"), self.dir)
         self.assertEqual(code, 4)
         self.assertEqual(self.seen["command"], ["codex", "exec", "hi"])
         self.assertEqual(self.seen["payload"]["record"]["name"], "example")
@@ -303,7 +303,7 @@ class WiringTests(FakeMitmdump):
              mock.patch.object(kb_native.proxy, "run_client",
                                side_effect=lambda c, e, w, r=None: self.runner(c, e, w).returncode), \
              contextlib.redirect_stdout(io.StringIO()):
-            code = kb_native.run_legacy_remote(args, {}, Path("kb.json"), self.dir, "")
+            code = kb_native.run_legacy_remote(args, {}, Path("kb.json"), self.dir)
         self.assertEqual(code, 4)
         self.assertEqual(seeded["env"]["HTTPS_PROXY"], self.seen["env"]["HTTPS_PROXY"])
         self.assertEqual(seeded["payload"]["items"], [{"type": "compaction"}])

@@ -58,12 +58,9 @@ def _kb_text(kb_text):
     return {"kb_text": kb_text} if kb_text is not None else {}
 
 
-def run(args, config, snapshot, workspace, context, *, developer_text=None, kb_text=None):
+def run(args, config, snapshot, workspace, *, developer_text=None, kb_text=None):
     if args.remote:
         remote = RemoteKB(config, snapshot, developer_text=developer_text, **_kb_text(kb_text))
-        if context:
-            remote.items.append({"type": "message", "role": "user", "content": [
-                {"type": "input_text", "text": context}]})
         # kb's stealth proxy inserts the items into each inference.
         # The session id is Codex's, so bind it when the first request shows it.
         from kb_resume import CodexBinder
@@ -71,11 +68,11 @@ def run(args, config, snapshot, workspace, context, *, developer_text=None, kb_t
         return launch_remote(args.native_args, binder, workspace)
     from kb_native_local import command as local_command, resume_request, seed_overrides
     if resume_request(args.native_args):
-        return run_local_resume(args, snapshot, workspace, context, developer_text=developer_text,
+        return run_local_resume(args, snapshot, workspace, developer_text=developer_text,
                                 **_kb_text(kb_text))
     # Validate the command shape before creating a persisted session.
     local_command(args.native_args, "validation-only")
-    session_id = kb_codex.start_session(snapshot, workspace, args.name, context,
+    session_id = kb_codex.start_session(snapshot, workspace, args.name,
                                          full_access=False, run_initial_turn=False,
                                          overrides=seed_overrides(args.native_args),
                                          developer_text=developer_text, **_kb_text(kb_text))
@@ -85,7 +82,7 @@ def run(args, config, snapshot, workspace, context, *, developer_text=None, kb_t
     os.execvp(command[0], command)
 
 
-def run_local_resume(args, snapshot, workspace, context, *, developer_text=None, kb_text=None):
+def run_local_resume(args, snapshot, workspace, *, developer_text=None, kb_text=None):
     """`kb NAME codex [exec] resume|fork ID|--last`: resume a KB-converted copy of the thread.
 
     The original thread stays as it is. Codex creates a new thread holding the
@@ -98,8 +95,6 @@ def run_local_resume(args, snapshot, workspace, context, *, developer_text=None,
     request = resume_request(args.native_args)
     overrides = seed_overrides(args.native_args)
     items = load_session_items(snapshot, developer_text=developer_text, kb_text=kb_text)
-    if context:
-        items.append(developer_item(context))
     with kb_codex.CodexAppServer(overrides) as server:
         original, session_id, path, events = kb_codex_resume.resume_session(
             server, items, args.name, request, workspace,
@@ -115,19 +110,18 @@ def run_local_resume(args, snapshot, workspace, context, *, developer_text=None,
     os.execvp(command[0], command)
 
 
-def run_legacy_remote(args, config, snapshot, workspace, context, *, developer_text=None,
+def run_legacy_remote(args, config, snapshot, workspace, *, developer_text=None,
                       runner=None, kb_text=None):
     """`kb codex NAME --remote`: seed a thread, then resume it behind kb's stealth proxy."""
     import kb_stealth
     remote = RemoteKB(config, snapshot, developer_text=developer_text, **_kb_text(kb_text))
-    # The seeded thread persists no KB item (only update context or a seed
-    # marker), so the proxy inserts all items, dev.txt included; nothing is doubled.
+    # The seeded thread persists no KB item (only a seed marker), so the proxy inserts all items, dev.txt included; nothing is doubled.
     record = _record(args)
     payload = {"client": "codex", "record": record, "items": remote.items}
     with kb_stealth.stealth_session("codex", payload) as session:
         # The seeding app-server (and its optional first turn) runs behind the same proxy.
         env = session.client_env("codex")
-        session_id = kb_codex.start_session(snapshot, workspace, args.name, context,
+        session_id = kb_codex.start_session(snapshot, workspace, args.name,
                                             full_access=not args.no_yolo, prompt=args.prompt,
                                             remote=_Seeded(record), developer_text=developer_text, env=env)
         print(f"session: {session_id}", flush=True)

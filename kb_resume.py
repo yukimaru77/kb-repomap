@@ -82,7 +82,7 @@ def _loaded(config, record):
 
 
 def codex_items(config, record):
-    """Current KB items for a Codex binding (latest store contents, current source diff)."""
+    """Current KB items for a Codex binding (latest store contents)."""
     from kb_remote import RemoteKB
     loaded = _loaded(config, record)
     developer = loaded.get("developer_text")
@@ -90,18 +90,7 @@ def codex_items(config, record):
                       developer_text=developer if developer and developer.strip() else None)
     # Old bindings may carry `local_guidance` (their thread persisted the former
     # hard-coded guidance). The items no longer contain it, so inject all of them.
-    items = remote.items
-    info = loaded["info"]
-    if info.get("source_kind") != "paper" and info.get("repository_url") and info.get("source_commit"):
-        try:
-            _head, context = store.source_update(info)
-        except Exception as error:  # the KB itself is still usable
-            proxy.log(f"source update skipped for {record['name']}: {error}")
-            context = ""
-        if context:
-            items = [*items, {"type": "message", "role": "user", "content": [
-                {"type": "input_text", "text": context}]}]
-    return items
+    return remote.items
 
 
 def claude_block(config, record):

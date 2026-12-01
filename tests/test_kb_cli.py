@@ -118,13 +118,6 @@ class GitStoreTest(unittest.TestCase):
         self.assertEqual(kb_store.git(self.store1["url"], "ls-tree", "--name-only", f"{second}:example").stdout.splitlines(),
                          ["info.json", "latest.json"])
 
-    def test_git_comparison_includes_diff_and_detects_same_commit(self):
-        head, context = kb_store.source_update(self.info)
-        self.assertEqual(head, self.head)
-        self.assertIn("-old value", context)
-        self.assertIn("+new value", context)
-        self.assertEqual(kb_store.source_update({**self.info, "source_commit": head}), (head, ""))
-
     def test_named_json_overwrite_preserves_latest_other_files_and_git_history(self):
         original = self.json.read_bytes()
         latest_info = {**self.info, "source_commit": self.head}
@@ -231,7 +224,6 @@ class GitStoreTest(unittest.TestCase):
         rebuild.assert_not_called()
         self.assertEqual(start.call_args.args[0].name, "v1.00.json")
         self.assertEqual(start.call_args.args[0].read_bytes(), self.json.read_bytes())
-        self.assertEqual(start.call_args.args[3], "")
 
     def test_named_rebuild_updates_selected_file_and_preserves_latest(self):
         original = self.json.read_bytes()
@@ -244,7 +236,6 @@ class GitStoreTest(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()):
             kb_cli.launch(self.args("always", "v1.00.json"), self.config)
         rebuild.assert_called_once_with("example", self.info, self.head, self.config, mock.ANY)
-        self.assertEqual(start.call_args.args[3], "")
         named = kb_store.find_kb(self.config, "example", filename="v1.00.json")
         self.assertEqual(named["info"]["source_commit"], self.head)
         self.assertEqual(named["jsonl"].read_bytes(), self.json.read_bytes())
@@ -252,7 +243,7 @@ class GitStoreTest(unittest.TestCase):
         self.assertEqual(latest["info"], latest_info)
         self.assertEqual(latest["jsonl"].read_bytes(), original)
 
-    def test_named_kb_diff_uses_named_commit_without_publishing(self):
+    def test_stale_named_kb_starts_without_diff_or_publishing(self):
         kb_store.publish(self.store1, "example", {**self.info, "source_commit": self.head}, self.json)
         revision = kb_store.publish(self.store1, "example", self.info, self.json, filename="v1.00.json")
         with mock.patch.object(kb_cli, "rebuild") as rebuild, \
@@ -261,8 +252,7 @@ class GitStoreTest(unittest.TestCase):
             kb_cli.launch(self.args("never", "v1.00.json"), self.config)
         rebuild.assert_not_called()
         self.assertEqual(start.call_args.args[0].name, "v1.00.json")
-        self.assertIn("-old value", start.call_args.args[3])
-        self.assertIn("+new value", start.call_args.args[3])
+        self.assertNotIn("new value", repr(start.call_args))
         self.assertEqual(kb_store.find_kb(self.config, "example")["store_revision"], revision)
 
     def test_missing_named_file_does_not_start_latest_instead(self):
@@ -454,7 +444,7 @@ class GitStoreTest(unittest.TestCase):
         return SimpleNamespace(name="example", store=None, rebuild=rebuild, workspace=str(self.root),
                                no_yolo=False, session_only=True, app=False, prompt=None, file=filename, clean=False)
 
-    def test_decline_rebuild_sends_diff_to_new_session_without_publishing(self):
+    def test_decline_rebuild_starts_stored_kb_without_diff_or_publishing(self):
         revision = kb_store.publish(self.store2, "example", self.info, self.json)
         with mock.patch("builtins.input", return_value="n") as question, \
              mock.patch.object(kb_cli, "rebuild") as rebuild, \
@@ -463,7 +453,7 @@ class GitStoreTest(unittest.TestCase):
             self.assertEqual(kb_cli.launch(self.args(), self.config), "new-id")
         question.assert_called_once()
         rebuild.assert_not_called()
-        self.assertIn("+new value", start.call_args.args[3])
+        self.assertNotIn("new value", repr(start.call_args))
         self.assertEqual(start.call_args.args[0].read_bytes(), self.json.read_bytes())
         self.assertEqual(kb_store.find_kb(self.config, "example")["store_revision"], revision)
 
@@ -478,7 +468,6 @@ class GitStoreTest(unittest.TestCase):
         loaded = kb_store.find_kb(self.config, "example")
         self.assertEqual(loaded["store"]["name"], "second")
         self.assertEqual(loaded["info"]["source_commit"], self.head)
-        self.assertEqual(start.call_args.args[3], "")
 
     def test_current_kb_does_not_ask_or_rebuild(self):
         kb_store.publish(self.store1, "example", {**self.info, "source_commit": self.head}, self.json)
@@ -488,7 +477,6 @@ class GitStoreTest(unittest.TestCase):
             kb_cli.launch(self.args(), self.config)
         question.assert_not_called()
         rebuild.assert_not_called()
-        self.assertEqual(start.call_args.args[3], "")
 
     def test_rebuild_failure_does_not_publish_or_start(self):
         revision = kb_store.publish(self.store1, "example", self.info, self.json)
@@ -583,7 +571,7 @@ class GitStoreTest(unittest.TestCase):
             self.assertIn(self.head[:12], output.getvalue())
             self.assertNotIn("未作成", output.getvalue())
         else:
-            self.assertEqual(start.call_args.args[3], "")
+            start.assert_called_once()
 
 
 class PortableItemsTest(unittest.TestCase):
@@ -618,7 +606,7 @@ class PortableItemsTest(unittest.TestCase):
 
 
 class CodexHandoffTest(unittest.TestCase):
-    def test_items_are_injected_into_a_fresh_session_before_diff_and_prompt(self):
+    def test_items_are_injected_into_a_fresh_session_before_prompt(self):
         with tempfile.TemporaryDirectory() as temporary:
             snapshot = Path(temporary) / "kb.json"
             items = [{"type": "compaction", "encrypted_content": "opaque", "future": {"keep": True}}]
@@ -626,13 +614,13 @@ class CodexHandoffTest(unittest.TestCase):
             with mock.patch.object(kb_codex, "CodexAppServer") as constructor:
                 server = constructor.return_value.__enter__.return_value
                 server.start.return_value = "new-id"
-                sid = kb_codex.start_session(snapshot, Path("/work"), "example", "EXACT DIFF",
+                sid = kb_codex.start_session(snapshot, Path("/work"), "example",
                                              full_access=False, prompt="Use the patch")
         self.assertEqual(sid, "new-id")
         self.assertEqual(server.method_calls, [
             mock.call.start(Path("/work"), False),
             mock.call.request("thread/inject_items", {"threadId": "new-id", "items": items}),
-            mock.call.run_turn("new-id", "EXACT DIFF\n\nUse the patch", Path("/work")),
+            mock.call.run_turn("new-id", "Use the patch", Path("/work")),
             mock.call.request("thread/name/set", {"threadId": "new-id", "name": "example KBを活用する"}),
         ])
 

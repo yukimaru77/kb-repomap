@@ -27,14 +27,14 @@ class ExportTest(unittest.TestCase):
                     mock.patch.object(kb_cli.store, "find_kb", return_value=loaded) as lookup, \
                     mock.patch.object(kb_cli, "launch") as launch, \
                     mock.patch.object(kb_cli, "create_kb") as rebuild, \
-                    mock.patch.object(kb_cli.store, "source_update") as source_update, \
+                    mock.patch.object(kb_cli.store, "source_head") as source_head, \
                     contextlib.redirect_stdout(output):
                 # NAME=codex must not be mistaken for the native-client boundary.
                 kb_cli.main(["export", "codex", "--store", "research", "--file", "v1"])
             lookup.assert_called_once_with({}, "codex", "research", filename="v1.json")
             launch.assert_not_called()
             rebuild.assert_not_called()
-            source_update.assert_not_called()
+            source_head.assert_not_called()
             result = json.loads(output.getvalue())
             self.assertEqual(result, {
                 "version": 1, "name": "codex", "store": "research", "store_revision": "abc123",

@@ -33,13 +33,11 @@ class NativeTests(unittest.TestCase):
                      mock.patch("sys.stdin", stdin):
                     server = constructor.return_value.__enter__.return_value
                     server.start.return_value = "seed"
-                    kb_native.run(args, {}, snapshot, root, "SOURCE DIFF")
+                    kb_native.run(args, {}, snapshot, root)
                 constructor.assert_called_once()
                 server.run_turn.assert_not_called()
                 injected = server.request.call_args_list[0].args[1]["items"]
-                self.assertEqual(len(injected), 2)  # blob, then update context (no fixed guidance)
-                self.assertEqual(injected[-1]["role"], "developer")
-                self.assertEqual(injected[-1]["content"][0]["text"], "SOURCE DIFF")
+                self.assertEqual(injected, [{"type": "compaction", "encrypted_content": "opaque"}])
                 execute.assert_called_once_with("codex", [
                     "codex", "exec", "--json", "resume", "seed", prompt])
                 self.assertEqual(stdin.tell(), 0)
@@ -71,10 +69,10 @@ class NativeTests(unittest.TestCase):
                  mock.patch.object(kb_native.os, "chdir"), \
                  mock.patch.object(kb_native.os, "execvp") as execute, \
                  contextlib.redirect_stderr(io.StringIO()) as stderr:
-                kb_native.run(args, {}, snapshot, root, "SOURCE DIFF", developer_text="GUIDE")
+                kb_native.run(args, {}, snapshot, root, developer_text="GUIDE")
         kb_items = convert.call_args.args[1]
-        self.assertEqual([item.get("type") for item in kb_items], ["compaction", "message", "message"])
-        self.assertEqual([item["content"][0]["text"] for item in kb_items[1:]], ["GUIDE", "SOURCE DIFF"])
+        self.assertEqual([item.get("type") for item in kb_items], ["compaction", "message"])
+        self.assertEqual(kb_items[1]["content"][0]["text"], "GUIDE")
         append.assert_called_once_with("/new.jsonl", "new-id", ["event"])
         execute.assert_called_once_with("codex", ["codex", "exec", "resume", "new-id", "question"])
         return stderr.getvalue(), convert, request
@@ -96,7 +94,7 @@ class NativeTests(unittest.TestCase):
         output, diagnostics = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, environ or {}), \
              mock.patch.object(kb_cli.store, "find_kb", return_value=loaded), \
-             mock.patch.object(kb_cli.store, "source_update", return_value=("a" * 40, "")), \
+             mock.patch.object(kb_cli.store, "source_head", return_value="a" * 40), \
              mock.patch.object(kb_native, "RemoteKB", return_value=remote), \
              mock.patch.object(kb_stealth, "find_mitmdump", return_value="/bin/mitmdump"), \
              mock.patch.object(kb_stealth, "Session") as session, \
