@@ -32,7 +32,7 @@ class DeveloperAdditionsTests(unittest.TestCase):
                                 "--append-dev", "最後", "codex", "exec", "--json", "依頼"])
 
         with mock.patch.object(kb_cli.store, "find_kb", return_value=self.loaded), \
-             mock.patch.object(kb_cli.store, "source_update", return_value=("abc", "")), \
+             mock.patch.object(kb_cli.store, "source_head", return_value="abc"), \
              mock.patch.object(kb_native, "run") as launch, contextlib.redirect_stderr(io.StringIO()):
             kb_cli.launch(args, {})
 
@@ -88,7 +88,7 @@ class DeveloperAdditionsTests(unittest.TestCase):
     def test_remote_codex_injects_additions_with_kb(self):
         args = kb_native.parse(["example", "--remote", "--append-dev-file", str(self.notes), "codex"])
         with mock.patch.object(kb_cli.store, "find_kb", return_value=self.loaded), \
-             mock.patch.object(kb_cli.store, "source_update", return_value=("abc", "")), \
+             mock.patch.object(kb_cli.store, "source_head", return_value="abc"), \
              mock.patch.object(kb_native, "launch_remote") as launch, \
              contextlib.redirect_stderr(io.StringIO()):
             kb_cli.launch(args, {})
@@ -100,7 +100,7 @@ class DeveloperAdditionsTests(unittest.TestCase):
     def test_legacy_codex_session_creation_receives_additions(self):
         with mock.patch.object(kb_cli.store, "read_config", return_value={}), \
              mock.patch.object(kb_cli.store, "find_kb", return_value=self.loaded), \
-             mock.patch.object(kb_cli.store, "source_update", return_value=("abc", "")), \
+             mock.patch.object(kb_cli.store, "source_head", return_value="abc"), \
              mock.patch.object(kb_codex, "start_session", return_value="session") as start, \
              contextlib.redirect_stdout(io.StringIO()):
             kb_cli.main(["codex", "example", "--session-only", "--append-dev", "追加"])

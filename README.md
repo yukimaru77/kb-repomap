@@ -276,7 +276,7 @@ kb export octane --store research --file v1.00
 最後に保存先の`dev.txt`をdeveloperメッセージとして追加します。
 旧形式のKB憲章は除外し、`dev.txt`がない場合はdeveloper項目を追加しません。
 
-Codexの起動、KBの再作成、元リポジトリの更新差分取得、保存先への書き込みは行いません。
+Codexの起動、KBの再作成、元リポジトリの更新確認、保存先への書き込みは行いません。
 保存先Gitの取得とローカルキャッシュの更新だけを行います。`dev.txt`もsnapshotと同じ
 保存先commitから取得します。名前付きsnapshotを選んだ場合も、`dev.txt`は保存先の
 現在の内容です。エラーは標準エラー出力に返します。
@@ -417,7 +417,7 @@ kb octane codex exec fork <ID> "別案を試して"
 `--ignore-user-config` などで初期プロンプトの設定まで完全に切り替える場合は
 `--remote` を使ってください。
 
-新構文では再作成の既定値は `--rebuild never`。元コードの更新差分はKBとともに渡し、
+新構文では再作成の既定値は `--rebuild never`。基準ブランチが進んでいても保存済みのKBで開始し、
 対話入力を先に消費しません。再作成したい場合は `--rebuild always` を明示します。
 
 従来の `kb codex <KB名> ...` も互換用に利用できます。
@@ -432,12 +432,12 @@ kb codex octane --remote --session-only --rebuild never
 `codex resume` する。セッションの準備（`--prompt` の最初の依頼を含む）も同じプロキシを通す。
 KB本体をローカルのCodex履歴に入れず、プロキシが推論要求の先頭のsystem/developer項目の後へ挿入する。
 会話のcompaction blobがある場合も、その前に置く。コンパクト要求にはKBを含めない。
-更新差分（または中立の目印）だけをセッション側へ一度保存し、プロキシは `dev.txt` を含む全KB項目を挿入する。
+中立の目印だけをセッション側へ一度保存し、プロキシは `dev.txt` を含む全KB項目を挿入する。
 サブエージェントは同じCodexプロセスから送られるため、同じKBが挿入される。
 
 挿入するのは保存されたKB項目の配列。複数の独立blobとKB憲章の順序を保つ。
 起動時にその内容を固定するため、あとで `latest.json` を更新しても稼働中のセッションは変わらない。
-Gitの更新確認・再作成の質問・再作成しない場合の差分追加は、通常の `kb codex` と共通。
+Gitの更新確認と再作成の質問は、通常の `kb codex` と共通。
 `--prompt`、`--file` も併用できる。`--app` と `--session-only` ではkbの終了とともにプロキシも
 止まるため、その後のKB付きの続行は `kb --remote codex resume ID` で行う。
 新構文と同じく mitmdump と `kb ca-setup` によるCAの信頼登録が必要で、RRエンドポイントは使わない。
@@ -523,7 +523,7 @@ kb octane --remote codex fork <ID>
 kb octane --remote claude --resume <ID> --fork-session
 ```
 
-- binding の保存先・KB名・ファイル名から、**再開時点の保存先の内容（最新のKB・dev.txt・更新差分）**を
+- binding の保存先・KB名・ファイル名から、**再開時点の保存先の内容（最新のKB・dev.txt）**を
   読み直して挿入します。起動時のKBではありません。
 - IDを指定した場合は起動前に binding を確認します。見つからないIDは「kbの `--remote` セッションでは
   ない」と1行表示し、KBを挿入せずにそのままクライアントを起動します。
@@ -588,16 +588,16 @@ KBと対応する作成情報を同じcommitで更新し、過去版はGit履歴
 2. 元リポジトリの基準ブランチをfetchし、KB作成時commitと比較。
 3. commitが異なる場合に「KBを作り直しますか？ [y/N]」と質問。
    - **Yes**: 既存のrepo-map/v2圧縮処理でその時点のHEADから作り直し、選択された保存先にcommit/push。
-   - **No**: 既存KBに加えてcommit一覧とGit diffを使う。保存済みKBは更新しない。
+   - **No**: 保存済みのKBで開始する。更新差分はセッションへ渡さない。
 4. ローカルのCodex app-serverの `thread/start` で新しいセッションを作り、
    `inject_items` でKB項目を挿入する。システム指示などは利用者のローカル設定から構築する。
-   developer の事前知識ガイダンスと、必要な更新差分を保持する。
+   developer の事前知識ガイダンスを保持する。
 5. そのセッションを `codex resume` で開く。`--prompt` がある場合だけ、
-   更新差分と指定した依頼文で最初の推論を実行し、応答を待ってから開く。
+   指定した依頼文で最初の推論を実行し、応答を待ってから開く。
 
 `--prompt` を省略すると、起動時の推論は発生しません。基準ブランチと同じcommitなら質問は出ません。
 `--rebuild always` / `--rebuild never` で回答を指定できます。
-標準入力がEOFの場合は再作成せず差分を追加し、その旨を表示します。
+標準入力がEOFの場合は再作成せず保存済みのKBで開始し、その旨を表示します。
 取得・再作成・保存に失敗した場合はエラーを表示し、黙って古い内容で起動しません。
 
 作業場所は現在のディレクトリです。`--workspace /path/to/work` で変更できます。

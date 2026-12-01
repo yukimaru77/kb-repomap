@@ -140,7 +140,7 @@ def should_rebuild(mode):
     try:
         return input("基準ブランチに更新があります。KBを作り直しますか？ [y/N]: ").strip().lower() in {"y", "yes"}
     except EOFError:
-        print("入力なし: 再作成せず、更新差分をセッションへ追加します。", file=sys.stderr)
+        print("入力なし: 再作成せず、保存済みのKBで開始します。", file=sys.stderr)
         return False
 
 
@@ -411,7 +411,6 @@ def _launch(args, config):
             print(f"source: paper / SHA256 {info['source_sha256']} / 引用資料 {info['references']}件 / 引用blob {reference_blobs}個 / 本論文blob {info['main_blobs']}個", flush=True)
         if args.rebuild == "always":
             raise ValueError("論文KBの再作成はpaper-kbを実行し、--publishで保存してください")
-        head, context = None, ""
         if info.get("repository_url") and info.get("source_commit"):
             print(f"Git: {info['repository_url']}@{info['source_commit']} / {info.get('subdir', '.')}", flush=True)
             head = store.source_head(info) if info.get("branch") else info["source_commit"]
@@ -421,17 +420,16 @@ def _launch(args, config):
             print("旧形式の論文KBです。次回保存時にはGit入力から再作成してください。", flush=True)
     else:
         print(f"source: {info['repository_url']}@{info['source_commit']}", flush=True)
-        head, context = store.source_update(info)
-    if context:
-        print(f"branch: {info['branch']} / KB: {info['source_commit'][:12]} → HEAD: {head[:12]}", flush=True)
-        if should_rebuild(args.rebuild):
-            jsonl = create_kb(args.name, loaded, head, config, args.file,
-                              clean=getattr(args, "clean", False))
-            context = ""
+        head = store.source_head(info)
+        if head == info["source_commit"]:
+            print("KBは基準ブランチと同じcommitです。", flush=True)
         else:
-            print(f"再作成せず更新差分を追加します: {len(context.encode()):,} bytes", flush=True)
-    elif not paper:
-        print("KBは基準ブランチと同じcommitです。", flush=True)
+            print(f"branch: {info['branch']} / KB: {info['source_commit'][:12]} → HEAD: {head[:12]}", flush=True)
+            if should_rebuild(args.rebuild):
+                jsonl = create_kb(args.name, loaded, head, config, args.file,
+                                  clean=getattr(args, "clean", False))
+            else:
+                print("再作成せず、保存済みのKBで開始します。更新差分はセッションへ渡しません。", flush=True)
     kb_text = None if jsonl != loaded["jsonl"] else codex_plaintext(loaded, args.name, args.file)
     print("Codexへの渡し方: " + ("復号済み平文をuser messageで渡します" if kb_text is not None
                                   else "compaction blobをそのまま渡します"), flush=True)
@@ -447,12 +445,12 @@ def _launch(args, config):
         developer["kb_text"] = kb_text
     if hasattr(args, "native_args"):
         from kb_native import run
-        return run(args, config, jsonl, workspace, context, **developer)
+        return run(args, config, jsonl, workspace, **developer)
     if getattr(args, "remote", False):
         from kb_native import run_legacy_remote
-        return run_legacy_remote(args, config, jsonl, workspace, context, **developer)
+        return run_legacy_remote(args, config, jsonl, workspace, **developer)
     options = dict(developer)
-    session_id = kb_codex.start_session(jsonl, workspace, args.name, context,
+    session_id = kb_codex.start_session(jsonl, workspace, args.name,
                                         full_access=not args.no_yolo, prompt=args.prompt, **options)
     print(f"session: {session_id}", flush=True)
     if args.session_only:

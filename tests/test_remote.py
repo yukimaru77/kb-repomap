@@ -52,7 +52,7 @@ class RemoteKBTests(unittest.TestCase):
         contexts[0].__enter__.return_value = bootstrap
         contexts[1].__enter__.return_value = active
         with mock.patch.object(kb_codex, "CodexAppServer", side_effect=contexts):
-            result = kb_codex.start_session(Path("v1.00.jsonl"), Path("/work"), "example", "EXACT DIFF",
+            result = kb_codex.start_session(Path("v1.00.jsonl"), Path("/work"), "example",
                                            prompt="Use the KB", full_access=False, remote=remote)
         self.assertEqual(result, "new-id")
         self.assertEqual(calls.method_calls[:6], [
@@ -64,7 +64,7 @@ class RemoteKBTests(unittest.TestCase):
             }),
             mock.call.bootstrap.request("thread/name/set", {"threadId": "new-id", "name": "example Remote KBを活用する"}),
             mock.call.active.resume("new-id", Path("/work"), False),
-            mock.call.active.run_turn("new-id", "EXACT DIFF\n\nUse the KB", Path("/work")),
+            mock.call.active.run_turn("new-id", "Use the KB", Path("/work")),
         ])
         contexts[0].__exit__.assert_called_once()
         bootstrap.fork.assert_not_called()
@@ -77,11 +77,11 @@ class RemoteKBTests(unittest.TestCase):
             remote = mock.Mock()
             remote.bind.side_effect = RuntimeError("registration failed")
             with self.assertRaisesRegex(RuntimeError, "registration failed"):
-                kb_codex.start_session(Path("latest.jsonl"), Path("/work"), "example", "", remote=remote)
+                kb_codex.start_session(Path("latest.jsonl"), Path("/work"), "example", remote=remote)
             server.run_turn.assert_not_called()
             constructor.assert_called_once()
 
-    def test_no_prompt_binds_and_persists_diff_before_closing_without_inference(self):
+    def test_no_prompt_binds_and_persists_seed_marker_before_closing_without_inference(self):
         calls = mock.Mock()
         remote = mock.Mock()
         with mock.patch.object(kb_codex, "CodexAppServer") as constructor:
@@ -90,14 +90,13 @@ class RemoteKBTests(unittest.TestCase):
             calls.attach_mock(server, "server")
             calls.attach_mock(remote, "remote")
             result = kb_codex.start_session(Path("snapshot.json"), Path("/work"), "example",
-                                           "SOURCE DIFF", full_access=False, remote=remote)
+                                           full_access=False, remote=remote)
         self.assertEqual(result, "new-id")
         self.assertEqual(calls.method_calls, [
             mock.call.server.start(Path("/work"), False),
             mock.call.remote.bind("new-id"),
             mock.call.server.request("thread/inject_items", {"threadId": "new-id", "items": [
-                {"type": "message", "role": "developer", "content": [
-                    {"type": "input_text", "text": "SOURCE DIFF"}]}]}),
+                developer_item(kb_codex.REMOTE_SEED_TEXT)]}),
             mock.call.server.request("thread/name/set", {
                 "threadId": "new-id", "name": "example Remote KBを活用する"}),
         ])
@@ -126,7 +125,7 @@ class RemoteKBTests(unittest.TestCase):
         opened.return_value.__enter__.return_value = session
         with mock.patch.object(kb_cli.store, "read_config", return_value=config), \
              mock.patch.object(kb_cli.store, "find_kb", return_value=loaded) as find, \
-             mock.patch.object(kb_cli.store, "source_update", return_value=("b" * 40, "SOURCE DIFF")), \
+             mock.patch.object(kb_cli.store, "source_head", return_value="b" * 40), \
              mock.patch.object(kb_native, "RemoteKB", return_value=remote) as constructor, \
              mock.patch.object(kb_stealth, "stealth_session", opened), \
              mock.patch.object(kb_stealth, "run_client", return_value=0) as run_client, \
@@ -150,7 +149,6 @@ class RemoteKBTests(unittest.TestCase):
         self.assertEqual(payload["items"], ["kb", "dev"])
         self.assertEqual(payload["record"], {"name": "example", "store": "chosen", "file": "v1.00.json"})
         start = result.start
-        self.assertEqual(start.call_args.args[3], "SOURCE DIFF")
         self.assertEqual(start.call_args.kwargs["prompt"], "Use it")
         self.assertEqual(start.call_args.kwargs["env"], {"HTTPS_PROXY": "http://127.0.0.1:5"})
         self.assertNotIn("overrides", start.call_args.kwargs)
