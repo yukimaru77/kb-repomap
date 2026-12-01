@@ -1,4 +1,4 @@
-"""Seed a new local Claude session with a KB-shaped user history entry.
+"""Seed a new local Claude session whose history starts as a compacted conversation.
 
 This path deliberately does not intercept network traffic or modify an existing
 session. Claude owns the transcript after it resumes the newly created session.
@@ -16,8 +16,11 @@ from kb_claude_remote import kb_block
 def seed_new_session(workspace, context, *, session_id=None, env=None):
     """Write an exclusive private transcript and return (session ID, path).
 
-    The saved KB is plaintext conversation history, just as the normal Claude
-    transcript is. Never overwrite an existing session or follow its symlink.
+    The transcript is what Claude Code itself writes after `/compact`: a
+    compact boundary followed by the summary, here the KB. Claude then loads the
+    KB as the summary of an earlier conversation instead of an unanswered user
+    turn. The saved KB is plaintext conversation history, just as the normal
+    Claude transcript is. Never overwrite an existing session or follow its symlink.
     """
     workspace = Path(workspace).expanduser().resolve(strict=True)
     if not workspace.is_dir():
@@ -28,16 +31,32 @@ def seed_new_session(workspace, context, *, session_id=None, env=None):
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError(f"invalid Claude project directory: {directory}")
     path = directory / f"{sid}.jsonl"
-    entry = {
-        "parentUuid": None,
+    common = {
         "isSidechain": False,
-        "type": "user",
-        "message": {"role": "user", "content": kb_block(context)["text"]},
-        "uuid": str(uuid.uuid4()),
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "cwd": str(workspace),
         "sessionId": sid,
         "userType": "external",
+    }
+    boundary = {
+        **common,
+        "parentUuid": None,
+        "type": "system",
+        "subtype": "compact_boundary",
+        "content": "Conversation compacted",
+        "isMeta": False,
+        "level": "info",
+        "compactMetadata": {"trigger": "manual", "preTokens": 0},
+        "uuid": str(uuid.uuid4()),
+    }
+    summary = {
+        **common,
+        "parentUuid": boundary["uuid"],
+        "type": "user",
+        "message": {"role": "user", "content": kb_block(context)["text"]},
+        "isVisibleInTranscriptOnly": True,
+        "isCompactSummary": True,
+        "uuid": str(uuid.uuid4()),
     }
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     if hasattr(os, "O_NOFOLLOW"):
@@ -46,8 +65,9 @@ def seed_new_session(workspace, context, *, session_id=None, env=None):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as output:
             fd = None
-            json.dump(entry, output, ensure_ascii=False)
-            output.write("\n")
+            for entry in (boundary, summary):
+                json.dump(entry, output, ensure_ascii=False)
+                output.write("\n")
     except BaseException:
         if fd is not None:
             os.close(fd)
@@ -82,17 +102,21 @@ def require_existing_seed(workspace, session_id, context, *, env=None):
     by_id = {entry["uuid"]: entry for entry in nodes}
     current = nodes[-1] if nodes else None
     seen = set()
-    found = False
+    seed = None
     while current is not None and current["uuid"] not in seen:
         seen.add(current["uuid"])
         if current.get("type") == "user" and current.get("message", {}).get("content") == expected:
-            found = True
+            seed = current
             break
         parent = current.get("parentUuid")
         current = by_id.get(parent) if parent else None
-    # A compacted transcript may still retain the original seed on disk while
-    # Claude sends only its summary. Fail closed rather than claim full context.
-    compacted = any(entry.get("subtype") == "compact_boundary" or entry.get("type") == "compacted"
+    found = seed is not None
+    # The seed's own boundary only marks where the KB starts. Any other
+    # compaction may still retain the seed on disk while Claude sends only its
+    # summary. Fail closed rather than claim full context.
+    own_boundary = seed.get("parentUuid") if seed else None
+    compacted = any((entry.get("subtype") == "compact_boundary" and entry.get("uuid") != own_boundary)
+                    or entry.get("type") == "compacted"
                     for entry in entries)
     if not found or compacted:
         raise ValueError("Cannot safely resume with this KB: seed missing, changed, or session compacted. "

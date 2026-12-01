@@ -86,7 +86,7 @@ class ClaudeContextTests(unittest.TestCase):
         self.assertEqual(command[0:2], ["claude", "--resume"])
         self.assertNotIn("--append-system-prompt", command)
         transcript = next((self.root / "claude" / "projects").rglob(f"{command[2]}.jsonl"))
-        self.assertIn("復号された知識", json.loads(transcript.read_text())["message"]["content"])
+        self.assertIn("復号された知識", json.loads(transcript.read_text().splitlines()[-1])["message"]["content"])
         self.assertIn("--model", command)
 
     def test_relative_claude_config_dir_is_resolved_before_chdir(self):

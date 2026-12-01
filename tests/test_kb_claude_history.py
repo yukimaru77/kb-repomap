@@ -18,13 +18,18 @@ class ClaudeHistoryTests(unittest.TestCase):
         self.workspace.mkdir()
         self.env = {"CLAUDE_CONFIG_DIR": str(self.root / "claude")}
 
-    def test_seed_is_private_and_uses_exact_remote_user_block(self):
+    def test_seed_is_private_compacted_history_with_kb_as_summary(self):
         sid, path = kb_claude_history.seed_new_session(self.workspace, "synthetic KB", env=self.env)
+
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-        item = json.loads(path.read_text())
-        self.assertEqual(item["sessionId"], sid)
-        self.assertEqual(item["message"], {"role": "user", "content": kb_claude_remote.kb_block("synthetic KB")["text"]})
-        self.assertIsNone(item["parentUuid"])
+        boundary, summary = [json.loads(line) for line in path.read_text().splitlines()]
+        self.assertEqual((boundary["type"], boundary["subtype"]), ("system", "compact_boundary"))
+        self.assertIsNone(boundary["parentUuid"])
+        self.assertEqual(summary["parentUuid"], boundary["uuid"])
+        self.assertTrue(summary["isCompactSummary"])
+        self.assertEqual(summary["message"],
+                         {"role": "user", "content": kb_claude_remote.kb_block("synthetic KB")["text"]})
+        self.assertEqual({boundary["sessionId"], summary["sessionId"]}, {sid})
 
     def test_never_overwrites_existing_session(self):
         sid, path = kb_claude_history.seed_new_session(self.workspace, "first", env=self.env)
@@ -49,7 +54,7 @@ class ClaudeHistoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed"):
             kb_claude_history.require_existing_seed(self.workspace, sid, "changed", env=self.env)
         with path.open("a") as output:
-            output.write(json.dumps({"type": "system", "subtype": "compact_boundary"}) + "\n")
+            output.write(json.dumps({"type": "system", "subtype": "compact_boundary", "uuid": "later"}) + "\n")
         with self.assertRaisesRegex(ValueError, "compacted"):
             kb_claude_history.require_existing_seed(self.workspace, sid, "original", env=self.env)
 
@@ -63,7 +68,7 @@ class ClaudeHistoryTests(unittest.TestCase):
 
     def test_resume_traverses_attachment_parent_chain(self):
         sid, path = kb_claude_history.seed_new_session(self.workspace, "original", env=self.env)
-        seed = json.loads(path.read_text())
+        seed = json.loads(path.read_text().splitlines()[-1])
         with path.open("a") as output:
             for item in [
                 {"type": "attachment", "uuid": "attachment", "parentUuid": seed["uuid"]},

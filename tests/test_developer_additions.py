@@ -127,7 +127,7 @@ class DeveloperAdditionsTests(unittest.TestCase):
                 self.assertEqual(command[1], "--resume")
                 transcript = next((self.root / "claude" / "projects").rglob(f"{command[2]}.jsonl"))
                 import json
-                context = json.loads(transcript.read_text())["message"]["content"]
+                context = json.loads(transcript.read_text().splitlines()[-1])["message"]["content"]
             self.assertIn("知識", context)
             self.assertIn("既存の案内\n\n最初\n\n決定と理由\n原文を保持", context)
             self.assertEqual(self.loaded["developer_text"], "既存の案内")
