@@ -39,15 +39,13 @@ class PaperStoreTest(unittest.TestCase):
         self.assertNotIn("accounts", json.dumps(loaded["info"]))
         self.assertNotIn("private-key-path", json.dumps(loaded["info"]))
         output = io.StringIO()
-        with contextlib.redirect_stdout(output), mock.patch.object(kb_store, "source_update") as update, \
+        with contextlib.redirect_stdout(output), \
              mock.patch.object(kb_cli.kb_codex, "start_session", return_value="paper-id") as start:
             kb_cli.main(["list", "--store", "second"])
             kb_cli.main(["codex", "paper", "--store", "second", "--session-only"])
         self.assertIn(f"paper\tsecond\t{self.base[:12]}\tpaper\tlatest.json", output.getvalue())
         self.assertIn("元Gitに更新があります", output.getvalue())
         self.assertIn("引用資料 2件 / 引用blob 2個 / 本論文blob 1個", output.getvalue())
-        update.assert_not_called()
-        self.assertEqual(start.call_args.args[3], "")
         with mock.patch.object(kb_store, "source_head") as head, self.assertRaisesRegex(ValueError, "paper-kb"):
             kb_cli.main(["create", "paper", "--store", "second"])
         head.assert_not_called()

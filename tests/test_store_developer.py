@@ -252,8 +252,8 @@ class StoreDeveloperTests(unittest.TestCase):
         bound = []
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(kb_store, "read_config", return_value=self.config))
-            stack.enter_context(mock.patch.object(kb_store, "source_update",
-                                                 return_value=(self.info["source_commit"], "")))
+            stack.enter_context(mock.patch.object(kb_store, "source_head",
+                                                 return_value=self.info["source_commit"]))
             constructor = stack.enter_context(mock.patch.object(kb_codex, "CodexAppServer"))
             server = constructor.return_value.__enter__.return_value
             server.start.return_value = "new-thread"

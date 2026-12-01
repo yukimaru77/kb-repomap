@@ -99,21 +99,17 @@ class CodexAppServer:
         self.process.stdout.close()
 
 
-# Persisted only to create a resumable rollout for a remote-KB thread when there
-# is no update context; the KB itself is inserted per request by kb's stealth proxy.
+# Persisted only to create a resumable rollout for a remote-KB thread;
+# the KB itself is inserted per request by kb's stealth proxy.
 REMOTE_SEED_TEXT = "This thread uses a remote KB; its material is supplied at inference time."
 
 
-def start_session(jsonl, workspace, name, update_context, *, full_access=True, prompt=None, remote=None,
+def start_session(jsonl, workspace, name, *, full_access=True, prompt=None, remote=None,
                   run_initial_turn=None, overrides=(), developer_text=None, env=None, kb_text=None):
     # Seeding a resumable session does not itself constitute a user request.
     run_initial_turn = prompt is not None and run_initial_turn is not False
-    context_items = []
-    if update_context and not run_initial_turn:
-        context_items.append({"type": "message", "role": "developer", "content": [
-            {"type": "input_text", "text": update_context}]})
     # Validate before starting Codex. Never import a producer's session metadata.
-    items = ([*load_session_items(jsonl, developer_text=developer_text, kb_text=kb_text), *context_items]
+    items = (load_session_items(jsonl, developer_text=developer_text, kb_text=kb_text)
              if remote is None else None)
     if remote is not None:
         # thread/start may open a prewarm socket before returning its ID.
@@ -123,12 +119,12 @@ def start_session(jsonl, workspace, name, update_context, *, full_access=True, p
             session_id = bootstrap.start(workspace, full_access)
             remote.bind(session_id)
             # Naming an empty thread only updates its index; it does not create
-            # a rollout. Persist the update context (or a neutral seed marker)
-            # through the native history API. The binding carries every KB item,
-            # dev.txt included, so nothing from the KB is persisted or doubled.
+            # a rollout. Persist a neutral seed marker through the native
+            # history API. The binding carries every KB item, dev.txt included,
+            # so nothing from the KB is persisted or doubled.
             bootstrap.request("thread/inject_items", {
                 "threadId": session_id,
-                "items": context_items or [developer_item(REMOTE_SEED_TEXT)],
+                "items": [developer_item(REMOTE_SEED_TEXT)],
             })
             bootstrap.request("thread/name/set", {"threadId": session_id, "name": f"{name} Remote KBを活用する"})
         if not run_initial_turn:
@@ -141,7 +137,6 @@ def start_session(jsonl, workspace, name, update_context, *, full_access=True, p
             server.resume(session_id, workspace, full_access)
         # The new session uses the installed Codex and the caller's local config.
         if run_initial_turn:
-            first_turn = "\n\n".join(part for part in (update_context, prompt) if part)
-            server.run_turn(session_id, first_turn, workspace)
+            server.run_turn(session_id, prompt, workspace)
         server.request("thread/name/set", {"threadId": session_id, "name": f"{name} KBを活用する"})
     return session_id
