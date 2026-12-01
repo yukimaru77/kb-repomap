@@ -30,7 +30,7 @@ def file_argument(value):
 
 def export_kb(args, config):
     """Read stored context for another client; never rebuild or launch a session."""
-    loaded = store.find_kb(config, args.name, args.store, filename=args.file)
+    loaded = store.session_kb(store.find_kb(config, args.name, args.store, filename=args.file))
     if getattr(args, "decrypted", False):
         # Plaintext for clients that do not carry compaction blobs; same text as `kb claude`.
         from kb_claude import build_context
@@ -400,7 +400,8 @@ def codex_plaintext(loaded, name, filename):
 def _launch(args, config):
     additions = kb_developer.read_additions(args)
     loaded = store.find_kb(config, args.name, args.store, filename=args.file)
-    info, jsonl = loaded["info"], loaded["jsonl"]
+    info = loaded["info"]
+    rebuilt = False
     print(f"KB: {args.name}/{args.file} / store: {loaded['store']['name']}", flush=True)
     paper = info.get("source_kind") == "paper"
     if paper:
@@ -426,11 +427,15 @@ def _launch(args, config):
         else:
             print(f"branch: {info['branch']} / KB: {info['source_commit'][:12]} → HEAD: {head[:12]}", flush=True)
             if should_rebuild(args.rebuild):
-                jsonl = create_kb(args.name, loaded, head, config, args.file,
-                                  clean=getattr(args, "clean", False))
+                create_kb(args.name, loaded, head, config, args.file, clean=getattr(args, "clean", False))
+                # The rebuilt KB has its own sections; ignore-sections.txt applies to them.
+                loaded = store.find_kb(config, args.name, loaded["store"]["name"], filename=args.file)
+                rebuilt = True
             else:
                 print("再作成せず、保存済みのKBで開始します。更新差分はセッションへ渡しません。", flush=True)
-    kb_text = None if jsonl != loaded["jsonl"] else codex_plaintext(loaded, args.name, args.file)
+    loaded = store.session_kb(loaded)
+    jsonl = loaded["jsonl"]
+    kb_text = None if rebuilt else codex_plaintext(loaded, args.name, args.file)
     print("Codexへの渡し方: " + ("復号済み平文をuser messageで渡します" if kb_text is not None
                                   else "compaction blobをそのまま渡します"), flush=True)
     workspace = Path(args.workspace).expanduser().resolve()

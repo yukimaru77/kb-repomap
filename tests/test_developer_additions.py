@@ -112,7 +112,7 @@ class DeveloperAdditionsTests(unittest.TestCase):
                  mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(self.root / "claude")}), \
                  mock.patch.object(kb_cli.store, "read_config", return_value={}), \
                  mock.patch.object(kb_claude.store, "find_kb", return_value=self.loaded), \
-                 mock.patch.object(kb_claude, "_decrypt_files", return_value=[("raw.txt", "知識")]), \
+                 mock.patch.object(kb_claude, "_decrypt_files", return_value=[(None, "raw.txt", "知識")]), \
                  mock.patch.object(kb_claude.os, "chdir"), \
                  mock.patch.object(kb_claude.os, "execvpe", side_effect=SystemExit(0)) as execute, \
                  mock.patch.object(kb_claude_remote.proxy, "write_binding"), \

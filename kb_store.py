@@ -5,7 +5,10 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
+from fnmatch import fnmatchcase
+from kb_api import COMPACTION_TYPES
 from kb_items import dump_items, load_items
 
 
@@ -110,6 +113,7 @@ def find_kb(config, name, selected=None, *, download=True, filename="latest.json
         info = json.loads(git(repo, "show", f"{revision}:{name}/{metadata}").stdout)
         destination = None
         developer_text = None
+        ignored_sections = []
         if download:
             if not source_revision(info):
                 if info.get("source_kind") == "paper":
@@ -126,8 +130,12 @@ def find_kb(config, name, selected=None, *, download=True, filename="latest.json
             developer = git(repo, "show", f"{revision}:{name}/dev.txt", check=False)
             if developer.returncode == 0:
                 developer_text = developer.stdout
+            ignore = git(repo, "show", f"{revision}:{name}/{IGNORE_SECTIONS}", check=False)
+            if ignore.returncode == 0:
+                ignored_sections = section_patterns(ignore.stdout)
         return {"store": store, "store_revision": revision, "store_branch": branch,
-                "info": info, "jsonl": destination, "developer_text": developer_text}
+                "info": info, "jsonl": destination, "developer_text": developer_text,
+                "ignored_sections": ignored_sections}
     raise ValueError(f"KBが見つかりません: {name} / {filename}")
 
 
@@ -142,6 +150,52 @@ def verify_source_commit(info):
     repo = cached_repo(info["repository_url"], "sources")
     git(repo, "fetch", "--quiet", "--no-tags", "origin", info["source_commit"])
     git(repo, "cat-file", "-e", info["source_commit"] + "^{commit}")
+
+
+IGNORE_SECTIONS = "ignore-sections.txt"
+
+
+def section_patterns(text):
+    """Section name patterns (fnmatch, one per line); blank lines and `#` comments are skipped."""
+    return [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+
+
+def section_names(info):
+    """Blob ID -> section (domain window) name; windows and packs share their order."""
+    windows = info.get("windows") or []
+    packs = (info.get("pack_manifest") or {}).get("packs") or []
+    if not windows or len(windows) != len(packs):
+        return {}
+    return {blob: window.get("name", "") for window, pack in zip(windows, packs) for blob in pack.get("blob_ids", [])}
+
+
+def session_kb(loaded):
+    """The KB a session receives: the stored KB without the sections ignore-sections.txt names.
+
+    Builds, rebuilds and decrypts keep using every section; only what a client
+    is given at launch changes. The snapshot keeps its file name in its own
+    directory, so callers that report the file name are unaffected.
+    """
+    patterns = loaded.get("ignored_sections") or []
+    if not patterns:
+        return {**loaded, "ignored_blob_ids": frozenset()}
+    names = section_names(loaded["info"])
+    if not names:
+        raise ValueError(f"{IGNORE_SECTIONS} はセクション（windows と pack_manifest）を記録したKBにだけ使えます")
+    for pattern in patterns:
+        if not any(fnmatchcase(name, pattern) for name in names.values()):
+            print(f"warning: {IGNORE_SECTIONS} の「{pattern}」に一致するセクションがありません", file=sys.stderr, flush=True)
+    ignored = frozenset(blob for blob, name in names.items() if any(fnmatchcase(name, p) for p in patterns))
+    items = load_items(loaded["jsonl"])
+    kept = [item for item in items if not (item.get("type") in COMPACTION_TYPES and item.get("id") in ignored)]
+    if not any(item.get("type") in COMPACTION_TYPES for item in kept):
+        raise ValueError(f"{IGNORE_SECTIONS} がすべてのセクションを除外しています")
+    skipped = sorted({names[blob] for blob in ignored}, key=list(names.values()).index)
+    print(f"除外したセクション（{IGNORE_SECTIONS}）: {len(skipped)}件: " + " / ".join(skipped), file=sys.stderr, flush=True)
+    snapshot = loaded["jsonl"].parent / "sections" / loaded["jsonl"].name
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    dump_items(snapshot, kept)
+    return {**loaded, "jsonl": snapshot, "ignored_blob_ids": ignored}
 
 
 def validate_developer_text(text):

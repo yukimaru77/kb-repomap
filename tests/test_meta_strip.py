@@ -88,14 +88,17 @@ class KnowledgeFileTest(unittest.TestCase):
                    "kb/decrypt/latest/02-b/raw.txt"]
         contents = {"kb/decrypt/latest/01-a/raw.txt": "RAW A", "kb/decrypt/latest/01-a/knowledge.txt": "CLEAN A",
                     "kb/decrypt/latest/02-b/raw.txt": "RAW B"}
-        def git(repo, *args):
+        def git(repo, *args, check=True):
             if args[0] == "ls-tree":
                 return mock.Mock(stdout="\n".join(listing))
-            return mock.Mock(stdout=contents[args[1].split(":", 1)[1]])
+            path = args[1].split(":", 1)[1]
+            if path not in contents:  # no decrypt manifest
+                return mock.Mock(returncode=128, stdout="")
+            return mock.Mock(stdout=contents[path])
         with mock.patch.object(kb_claude.store, "sync_store", return_value=("repo", "rev", "main")), \
                 mock.patch.object(kb_claude.store, "git", side_effect=git):
             files = kb_claude._decrypt_files({"store": {}}, "kb", "latest.json")
-        self.assertEqual([text for _path, text in files], ["CLEAN A", "RAW B"])
+        self.assertEqual([text for _blob, _path, text in files], ["CLEAN A", "RAW B"])
 
 
 if __name__ == "__main__":

@@ -41,7 +41,7 @@ def start_remote(args, config, runner=None):
     if any(token == "--session-id" or token.startswith("--session-id=") for token in args.claude_args):
         raise ValueError("--session-id はkbが作成するため、Claude側では指定しないでください")
     additions = kb_developer.read_additions(args)
-    loaded = store.find_kb(config, args.name, args.store, filename=args.file)
+    loaded = store.session_kb(store.find_kb(config, args.name, args.store, filename=args.file))
     loaded = {**loaded, "developer_text": kb_developer.append_text(loaded.get("developer_text"), additions)}
     context = kb_claude.build_context(loaded, args.name, args.file)
     block = kb_block(context)
