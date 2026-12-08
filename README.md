@@ -165,6 +165,16 @@ kb octane --file v1.00 claude --permission-mode bypassPermissions
 `decrypt` の成果物がない場合は、先に `kb decrypt octane` を実行してください。
 再作成を選んだ場合は同じファイル名を更新します。
 
+Claude Code を起動せずに KB 入りの新規履歴だけを作るには、`claude` の前に `--session-only` を指定します。
+
+```bash
+kb octane --session-only claude
+```
+
+標準出力に `session_id` と `transcript_path` を持つ JSON が1行出ます。
+履歴は通常と同じく `0600` のローカル JSONL で、推論も CC牧場へのアップロードも行いません。
+別途インポートする場合は `transcript_path` を指定してください。`--remote` や `claude` の後の引数とは併用できません。
+
 再開・フォークもkb経由で行います。既存履歴を変更せず確認するため、現状は**明示UUIDを持ち、
 同じKBが会話の有効な履歴に残っているセッション**だけを再開します。以前の形式、更新されたKB、
 `/compact`後や名前指定は自動変換せず、元の会話を変更せずにエラーになります。

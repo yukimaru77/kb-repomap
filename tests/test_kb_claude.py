@@ -10,6 +10,7 @@ from unittest import mock
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import kb_claude
+import kb_cli
 import kb_store
 
 
@@ -88,6 +89,37 @@ class ClaudeContextTests(unittest.TestCase):
         transcript = next((self.root / "claude" / "projects").rglob(f"{command[2]}.jsonl"))
         self.assertIn("復号された知識", json.loads(transcript.read_text().splitlines()[-1])["message"]["content"])
         self.assertIn("--model", command)
+
+    def test_session_only_creates_kb_history_without_launching_claude(self):
+        argv = ["example", "--store", "test", "--workspace", str(self.root), "--session-only", "claude"]
+        config = {"stores": [self.loaded["store"]]}
+
+        with mock.patch.object(kb_store, "read_config", return_value=config), \
+             mock.patch.object(kb_claude.os, "execvpe") as launch, \
+             contextlib.redirect_stdout(io.StringIO()) as stdout:
+            kb_cli.main(argv)
+
+        launch.assert_not_called()
+        result = json.loads(stdout.getvalue())
+        transcript = Path(result["transcript_path"])
+        self.assertEqual(transcript.name, result["session_id"] + ".jsonl")
+        self.assertEqual(transcript.stat().st_mode & 0o777, 0o600)
+        summary = json.loads(transcript.read_text().splitlines()[-1])
+        self.assertTrue(summary["isCompactSummary"])
+        self.assertIn("復号された知識", summary["message"]["content"])
+        self.assertNotIn("復号された知識", stdout.getvalue())
+
+    def test_session_only_rejects_remote_and_claude_arguments(self):
+        for argv, error in [
+            (["--remote", "--session-only", "claude"], "not allowed with argument --remote"),
+            (["--session-only", "claude", "-p", "question"], "claude の後に引数を指定できません"),
+        ]:
+            with self.subTest(argv=argv), mock.patch.object(kb_store, "read_config") as config, \
+                 contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as exc:
+                kb_cli.main(["example", *argv])
+            self.assertEqual(exc.exception.code, 2)
+            self.assertIn(error, stderr.getvalue())
+            config.assert_not_called()
 
     def test_relative_claude_config_dir_is_resolved_before_chdir(self):
         relative = os.path.relpath(self.root / "relative-config", Path.cwd())

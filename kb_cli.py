@@ -531,10 +531,15 @@ def main(argv=None):
         parser.add_argument("--file", default="latest.json", type=file_argument)
         parser.add_argument("--workspace", default=".")
         kb_developer.add_arguments(parser)
-        parser.add_argument("--remote", action="store_true",
-                            help="ローカルのプロキシ経由で各リクエストのsystemにKBを挿入する")
+        mode = parser.add_mutually_exclusive_group()
+        mode.add_argument("--remote", action="store_true",
+                          help="ローカルのプロキシ経由で各リクエストのsystemにKBを挿入する")
+        mode.add_argument("--session-only", action="store_true",
+                          help="Claudeを起動せず、KB入りの新規セッション履歴を作る")
         args = parser.parse_args(argv[:boundary])
         args.claude_args = argv[boundary + 1:]
+        if args.session_only and args.claude_args:
+            parser.error("--session-only では claude の後に引数を指定できません")
         if any(value in ("--help", "-h", "--version") for value in args.claude_args):
             os.execvp("claude", ["claude", *args.claude_args])
             return
