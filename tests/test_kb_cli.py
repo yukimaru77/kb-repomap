@@ -542,7 +542,8 @@ class GitStoreTest(unittest.TestCase):
         repo_map = self.root / "map.txt"
         repo_map.write_text("code.py contains a value\n")
         config = {**self.config, "build_args": ["--rr-base-url", f"http://127.0.0.1:{server.server_port}/custom/rr",
-                                              "--rr-key-file", str(key), "--repo-map", str(repo_map)]}
+                                              "--rr-key-file", str(key), "--repo-map", str(repo_map),
+                                              "--workers", "2"]}
         if first_build:
             kb_store.write_config(config)
             with mock.patch("builtins.input", side_effect=[str(self.source), "main", self.store1["url"]]), \

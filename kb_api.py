@@ -31,7 +31,7 @@ INTRO = "今からあなたに文書群を渡すので、全て精読してく�
 def rr_config_defaults(path):
     """Read shared RR endpoint settings afresh; paths belong to that JSON file.
 
-    {"base_url", "key_file", "private_http"}.
+    {"base_url", "key_file", "private_http", "status_url", "status_key_file"}.
     """
     path = Path(path).expanduser().resolve()
     try:
@@ -40,17 +40,22 @@ def rr_config_defaults(path):
         raise ValueError(f"failed to read RR endpoint config {path}: {error}") from error
     if not isinstance(data, dict):
         raise ValueError("RR endpoint config must be a JSON object")
-    for field in ("base_url", "key_file"):
+    for field in ("base_url", "key_file", "status_url", "status_key_file"):
         if field in data and not isinstance(data[field], str):
             raise ValueError(f"RR endpoint config {field} must be a string")
     if "private_http" in data and not isinstance(data["private_http"], bool):
         raise ValueError("RR endpoint config private_http must be true or false")
-    base_url, key_file = data.get("base_url", ""), data.get("key_file", "")
-    if key_file:
-        key_path = Path(key_file).expanduser()
-        key_file = str(key_path if key_path.is_absolute() else path.parent / key_path)
-    return {"base_url": base_url, "key_file": key_file,
-            "private_http": "1" if data.get("private_http", False) else "0"}
+
+    def relative_to_config(value):
+        if not value:
+            return value
+        resolved = Path(value).expanduser()
+        return str(resolved if resolved.is_absolute() else path.parent / resolved)
+
+    return {"base_url": data.get("base_url", ""), "key_file": relative_to_config(data.get("key_file", "")),
+            "private_http": "1" if data.get("private_http", False) else "0",
+            "status_url": data.get("status_url", ""),
+            "status_key_file": relative_to_config(data.get("status_key_file", ""))}
 
 
 def _rr_layers(environ):
@@ -78,21 +83,62 @@ def rr_configuration(environ=None):
     if not base_url or not key_file:
         raise ValueError("RR endpoint is not configured: set KB_RR_CONFIG/--rr-config, "
                          "or KB_RR_BASE_URL and KB_RR_KEY_FILE (--rr-base-url and --rr-key-file)")
-    parsed = urlparse(base_url)
+    check_endpoint_url(base_url, "RR endpoint base URL", settings.get("private_http") == "1")
+    return base_url, read_key(key_file, "RR endpoint key file")
+
+
+def check_endpoint_url(url, label, private_http):
+    """A key is sent to this URL: plain HTTP only to loopback or a verified private tunnel."""
+    parsed = urlparse(url)
     if (parsed.scheme not in {"http", "https"} or not parsed.hostname
             or parsed.username is not None or parsed.password is not None
             or parsed.query or parsed.fragment):
-        raise ValueError("RR endpoint base URL must be http(s), without a query or embedded credentials")
+        raise ValueError(f"{label} must be http(s), without a query or embedded credentials")
     try:
         local = ipaddress.ip_address(parsed.hostname).is_loopback
     except ValueError:
         local = parsed.hostname == "localhost"
-    if parsed.scheme == "http" and not local and settings.get("private_http") != "1":
-        raise ValueError("remote HTTP RR endpoint requires --rr-private-http for a verified private tunnel")
+    if parsed.scheme == "http" and not local and not private_http:
+        raise ValueError(f"remote HTTP {label} requires --rr-private-http for a verified private tunnel")
+
+
+def read_key(key_file, label):
     key = Path(key_file).expanduser().read_text().strip()
     if not key or any(character.isspace() for character in key):
-        raise ValueError("RR endpoint key file must contain a nonempty single token")
-    return base_url, key
+        raise ValueError(f"{label} must contain a nonempty single token")
+    return key
+
+
+def rr_account_count(environ=None):
+    """Number of accounts the RR endpoint currently routes to, read from its status API.
+
+    The status API (codex-account-pool's /_pool/status) lists accounts as
+    [{"disabled": bool, "quota": {"allowed": bool}}, ...]; only enabled, allowed accounts count.
+    """
+    environ = os.environ if environ is None else environ
+    settings = {}
+    for layer in _rr_layers(environ):
+        settings.update({name: value for name, value in layer.items() if value})
+    status_url, key_file = settings.get("status_url", ""), settings.get("status_key_file", "")
+    if not status_url or not key_file:
+        raise ValueError("workers_per_account needs status_url and status_key_file in the RR endpoint config "
+                         "(--rr-config / KB_RR_CONFIG)")
+    check_endpoint_url(status_url, "RR status URL", settings.get("private_http") == "1")
+    request = urllib.request.Request(
+        status_url, headers={"Authorization": f"Bearer {read_key(key_file, 'RR status key file')}",
+                             "Accept": "application/json"})
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=30) as response:
+            accounts = json.load(response)
+    except (urllib.error.URLError, ValueError) as error:
+        raise ValueError(f"failed to read RR status {status_url}: {error}") from error
+    if not isinstance(accounts, list) or not all(isinstance(account, dict) for account in accounts):
+        raise ValueError(f"RR status {status_url} must be a JSON array of account objects")
+    count = sum(1 for account in accounts
+                if not account.get("disabled") and (account.get("quota") or {}).get("allowed") is not False)
+    if count == 0:
+        raise ValueError(f"RR status {status_url} lists no usable account")
+    return count
 
 
 def check_rr_config(environ=None):
@@ -108,7 +154,8 @@ def add_rr_arguments(parser, *, help=True):
     def text(value):
         return value if help else argparse.SUPPRESS
     parser.add_argument("--rr-config", dest="rr_config",
-                        help=text("RR endpoint JSON {base_url, key_file, private_http}; or KB_RR_CONFIG"))
+                        help=text("RR endpoint JSON {base_url, key_file, private_http, status_url, status_key_file}; "
+                                  "or KB_RR_CONFIG"))
     parser.add_argument("--rr-base-url", help=text("RR endpoint base URL (kb appends /responses); or KB_RR_BASE_URL"))
     parser.add_argument("--rr-key-file", dest="rr_key_file",
                         help=text("RR endpoint key file; or KB_RR_KEY_FILE"))

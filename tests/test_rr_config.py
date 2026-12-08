@@ -1,4 +1,5 @@
-import argparse, json, os, tempfile, unittest
+import argparse, json, os, tempfile, threading, unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 import kb_api, kb_decrypt
@@ -26,4 +27,40 @@ class RRConfigTests(unittest.TestCase):
         self.write_config(); args=argparse.Namespace(rr_config=str(self.config),rr_base_url=None,rr_key_file=None,rr_private_http=False)
         with mock.patch.dict(os.environ,{},clear=True):
             kb_decrypt.apply_rr({},args); self.assertEqual(kb_api.rr_configuration()[0],'https://rr.invalid/v1')
+
+class AccountCountTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name); (self.root/'admin.key').write_text('admin-key\n')
+        self.accounts=[]; self.authorizations=[]
+        test=self
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self,*args): pass
+            def do_GET(self):
+                test.authorizations.append(self.headers.get('Authorization'))
+                data=json.dumps(test.accounts).encode()
+                self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
+        server=ThreadingHTTPServer(('127.0.0.1',0),Handler); thread=threading.Thread(target=server.serve_forever,daemon=True); thread.start()
+        self.addCleanup(thread.join,5); self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
+        self.config=self.root/'rr.json'
+        self.config.write_text(json.dumps({'base_url':'https://rr.invalid/v1','key_file':'client.key',
+            'status_url':f'http://127.0.0.1:{server.server_port}/_pool/status','status_key_file':'admin.key'}))
+        self.env={'KB_RR_CONFIG':str(self.config)}
+    def test_counts_only_enabled_accounts_the_endpoint_allows(self):
+        self.accounts=[{'disabled':False,'quota':{'allowed':True}},{'disabled':True,'quota':{'allowed':True}},
+                       {'disabled':False,'quota':{'allowed':False}},{'disabled':False}]
+
+        count=kb_api.rr_account_count(self.env)
+
+        self.assertEqual(count,2)
+        self.assertEqual(self.authorizations,['Bearer admin-key'])
+    def test_no_usable_account_fails(self):
+        self.accounts=[{'disabled':True}]
+
+        with self.assertRaisesRegex(ValueError,'no usable account'): kb_api.rr_account_count(self.env)
+    def test_status_settings_are_required(self):
+        self.config.write_text(json.dumps({'base_url':'https://rr.invalid/v1','key_file':'client.key'}))
+
+        with self.assertRaisesRegex(ValueError,'status_url and status_key_file'): kb_api.rr_account_count(self.env)
+
 if __name__=='__main__': unittest.main()

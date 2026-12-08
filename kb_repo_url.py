@@ -165,7 +165,8 @@ def load_config(path):
         ),
         "model": data.get("model", kb_api.DEFAULT_MODEL),
         "effort": data.get("effort", kb_api.DEFAULT_EFFORT),
-        "workers": data.get("workers", 12),
+        "workers": data.get("workers"),
+        "workers_per_account": data.get("workers_per_account"),
         "max_file_bytes": data.get("max_file_bytes", 600_000),
         "thin_blob_threshold": data.get("thin_blob_threshold", 2_000),
         "map_tokens": data.get("map_tokens", 10_000),
@@ -180,8 +181,14 @@ def load_config(path):
         raise SystemExit("config.windows.count must be auto or a non-negative integer")
     if config["windows_mode"] not in {"directory", "domain"}:
         raise SystemExit("config.windows.mode must be directory or domain")
-    for key in ("chunk_tokens", "second_stage_budget_tokens", "second_stage_count", "workers", "max_file_bytes", "map_tokens",
-                "windows_max_tokens"):
+    if config["workers"] is not None and config["workers_per_account"] is not None:
+        raise SystemExit("config.workers and config.workers_per_account are mutually exclusive")
+    if config["workers"] is None and config["workers_per_account"] is None:
+        config["workers"] = 12
+    for key in ("chunk_tokens", "second_stage_budget_tokens", "second_stage_count", "workers", "workers_per_account",
+                "max_file_bytes", "map_tokens", "windows_max_tokens"):
+        if key in {"workers", "workers_per_account"} and config[key] is None:
+            continue
         if not isinstance(config[key], int) or config[key] <= 0:
             raise SystemExit(f"config.{key} must be a positive integer")
     if not isinstance(config["thin_blob_threshold"], int) or config["thin_blob_threshold"] < 0:
@@ -227,7 +234,7 @@ def main():
     parser.add_argument("--model", help="override config model")
     parser.add_argument("--effort", choices=sorted(EFFORTS), help="override config effort")
     parser.add_argument("--budget-tokens", type=int, help="override config chunk_tokens")
-    parser.add_argument("--workers", type=int, help="override config workers")
+    parser.add_argument("--workers", type=int, help="override config workers / workers_per_account")
     parser.add_argument("--max-file-bytes", type=int, help="override config max_file_bytes")
     parser.add_argument("--windows", help="domain windows JSON (read if present, written after design)")
     parser.add_argument("--windows-knowledge", help="UTF-8 repository knowledge for the window designer")
@@ -271,7 +278,6 @@ def main():
     map_tokens = args.map_tokens if args.map_tokens is not None else config["map_tokens"] * scale
     effort = args.effort or config["effort"]
     budget_tokens = args.budget_tokens or config["chunk_tokens"] * scale
-    workers = args.workers or config["workers"]
     max_file_bytes = args.max_file_bytes or config["max_file_bytes"]
     two_stage_enabled = (
         config["two_stage_enabled"] if args.two_stage is None else args.two_stage
@@ -313,11 +319,20 @@ def main():
     print(f"repo_map:   {repo_map}", file=sys.stderr)
     if args.map_only:
         return
+    workers = args.workers or config["workers"]
+    if not workers and not args.dry_run:
+        try:
+            accounts = kb_api.rr_account_count()
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+        workers = config["workers_per_account"] * accounts
+        print(f"workers:    {workers} ({config['workers_per_account']} x {accounts} accounts)", file=sys.stderr)
 
     command = [
         sys.executable, str(Path(__file__).with_name("kb_repo.py")),
         "--repo", str(repo), "--repo-map", str(repo_map), "--name", name,
-        "--budget-tokens", str(budget_tokens), "--workers", str(workers),
+        "--budget-tokens", str(budget_tokens),
+        *(["--workers", str(workers)] if workers else []),
         "--max-file-bytes", str(max_file_bytes),
         "--thin-threshold", str(config["thin_blob_threshold"]),
         "--model", model, "--effort", effort,

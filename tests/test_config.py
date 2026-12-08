@@ -20,7 +20,8 @@ class ConfigTest(unittest.TestCase):
         self.assertFalse(config["two_stage_enabled"])
         self.assertEqual(config["second_stage_mode"], "tokens")
         self.assertEqual(config["second_stage_budget_tokens"], 150000)
-        self.assertEqual(config["workers"], 12)
+        self.assertIsNone(config["workers"])
+        self.assertEqual(config["workers_per_account"], 3)
         self.assertEqual(config["map_tokens"], 10000)
         self.assertEqual(config["model"], "gpt-6.1-sol")
         self.assertEqual(config["effort"], "high")
@@ -61,6 +62,7 @@ class ConfigTest(unittest.TestCase):
                         mock.patch.object(kb_repo_url, "clone_repository"), \
                         mock.patch.object(kb_repo_url.subprocess, "check_output", return_value="HEAD\n"), \
                         mock.patch.object(kb_repo_url.kb_api, "rr_configuration"), \
+                        mock.patch.object(kb_repo_url.kb_api, "rr_account_count", return_value=1), \
                         mock.patch.object(kb_repo_url, "run") as run:
                     kb_repo_url.main()
                 commands = [call.args[0] for call in run.call_args_list]
@@ -91,6 +93,7 @@ class ConfigTest(unittest.TestCase):
                         mock.patch.object(kb_repo_url, "clone_repository"), \
                         mock.patch.object(kb_repo_url.subprocess, "check_output", return_value="HEAD\n"), \
                         mock.patch.object(kb_repo_url.kb_api, "rr_configuration"), \
+                        mock.patch.object(kb_repo_url.kb_api, "rr_account_count", return_value=1), \
                         mock.patch.object(kb_repo_url.kb_api, "STATE_ROOT", temp), \
                         mock.patch.object(kb_repo_url, "generate_repo_map",
                                           side_effect=write_map) as generate, \
@@ -102,6 +105,53 @@ class ConfigTest(unittest.TestCase):
                 self.assertEqual(str(generate.call_args.args[2]), map_tokens)
                 merge = [command for command in commands if "merge-old" in command][0]
                 self.assertEqual(merge[-2:], ["--budget-tokens", merge_budget])
+
+    def test_workers_and_workers_per_account_are_mutually_exclusive(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "both.yaml"
+            path.write_text("workers: 12\nworkers_per_account: 3\n")
+
+            with self.assertRaisesRegex(SystemExit, "mutually exclusive"):
+                kb_repo_url.load_config(path)
+
+    def test_workers_follow_the_usable_account_count_unless_overridden(self):
+        cases = [([], "21", True), (["--workers", "5"], "5", False)]
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp)
+            repo_map = source / "map.txt"
+            repo_map.write_text("app.py\n")
+            for options, expected, asks_endpoint in cases:
+                argv = ["kb_repo_url.py", str(source), "--name", "example", "--repo-map", str(repo_map),
+                        "--two-stage", *options]
+                with self.subTest(options=options), \
+                        mock.patch.object(kb_repo_url.sys, "argv", argv), \
+                        mock.patch.object(kb_repo_url, "clone_repository"), \
+                        mock.patch.object(kb_repo_url.subprocess, "check_output", return_value="HEAD\n"), \
+                        mock.patch.object(kb_repo_url.kb_api, "rr_configuration"), \
+                        mock.patch.object(kb_repo_url.kb_api, "rr_account_count", return_value=7) as count, \
+                        mock.patch.object(kb_repo_url, "run") as run:
+                    kb_repo_url.main()
+
+                build, merge = run.call_args_list[0].args[0], run.call_args_list[1].args[0]
+                self.assertEqual(build[build.index("--workers") + 1], expected)
+                self.assertEqual(merge[merge.index("--workers") + 1], expected)
+                self.assertEqual(count.called, asks_endpoint)
+
+    def test_dry_run_does_not_ask_the_endpoint_for_accounts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp)
+            repo_map = source / "map.txt"
+            repo_map.write_text("app.py\n")
+            argv = ["kb_repo_url.py", str(source), "--name", "example", "--repo-map", str(repo_map), "--dry-run"]
+            with mock.patch.object(kb_repo_url.sys, "argv", argv), \
+                    mock.patch.object(kb_repo_url, "clone_repository"), \
+                    mock.patch.object(kb_repo_url.subprocess, "check_output", return_value="HEAD\n"), \
+                    mock.patch.object(kb_repo_url.kb_api, "rr_account_count") as count, \
+                    mock.patch.object(kb_repo_url, "run") as run:
+                kb_repo_url.main()
+
+            count.assert_not_called()
+            run.assert_called_once()
 
     def test_context_scale(self):
         self.assertEqual(kb_repo_url.kb_api.context_scale("gpt-6.1-sol"), 2)

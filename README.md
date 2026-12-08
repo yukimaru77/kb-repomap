@@ -690,20 +690,36 @@ base URL は `http://127.0.0.1:18473/_pool/rr` ですが、互換APIであれば
 {
   "stores": [],
   "build_args": [
-    "--rr-config", "~/.config/kb/rr.json",
-    "--workers", "12"
+    "--rr-config", "~/.config/kb/rr.json"
   ]
 }
 ```
 
-JSONでは `base_url`、`key_file`、`private_http` を読みます。`key_file` の相対パスはJSONがある
-ディレクトリを基準にし、`~` も展開します。
+JSONでは `base_url`、`key_file`、`private_http`、`status_url`、`status_key_file` を読みます。
+`key_file`・`status_key_file` の相対パスはJSONがあるディレクトリを基準にし、`~` も展開します。
 
 ```json
 {
   "base_url": "http://127.0.0.1:18473/_pool/rr",
   "key_file": "client.key",
   "private_http": false
+}
+```
+
+**並列数はアカウントあたりで指定します。** [config.yaml](config.yaml) の `workers_per_account: 3` は、
+作成を始めた時点で接続先が使えるアカウントの数に3を掛けた数を並列数にします。アカウント数は
+`status_url` の状態API（codex-account-pool の `/_pool/status`）を `status_key_file` の鍵で読み、
+無効化されておらず、週の枠で止められていないアカウントを数えます。この状態APIは管理鍵でしか読めないため、
+`status_key_file` には管理鍵を指定します。2項目がない接続先で `workers_per_account` を使うとエラーになります。
+固定の並列数にしたい場合は、config.yaml で `workers_per_account` の代わりに `workers: N` を書くか、
+`kb create --workers N` で1回だけ上書きします。`build_args` に `--workers` を書くと毎回固定になります。
+
+```json
+{
+  "base_url": "http://127.0.0.1:18473/_pool/rr",
+  "key_file": "client.key",
+  "status_url": "http://127.0.0.1:18473/_pool/status",
+  "status_key_file": "admin.key"
 }
 ```
 
@@ -738,8 +754,7 @@ CLIの指定がなければ環境変数、最後に `build_args` を使います
   "stores": [],
   "build_args": [
     "--rr-base-url", "https://rr.example/v1",
-    "--rr-key-file", "~/.config/kb/client.key",
-    "--workers", "12"
+    "--rr-key-file", "~/.config/kb/client.key"
   ]
 }
 ```
@@ -759,7 +774,7 @@ Tailscaleなどの確認済み私設トンネル内でHTTPを使う場合は、`
 変更・追加・削除の影響を受けたファイル群だけ圧縮します。空になったパックのblobは取り除きます。
 パック対応情報はKBの `info.json` に保存し、旧KBでは一致するローカル作成状態から取得します。
 対応情報がない場合と二次圧縮済みKBは全体を作り直します。再利用したblob内の古い構造マップより
-現在の構造マップを優先できるよう、新しいマップをKBに添えます。既定は12並列・二次圧縮なしです。
+現在の構造マップを優先できるよう、新しいマップをKBに添えます。既定は1アカウントあたり3並列・二次圧縮なしです。
 
 生成時のモデル・推論強度・読解指示は圧縮を作るための設定です。`kb codex` で会話する際の
 モデルやベース指示は、そのPCのCodex設定を使います。作成者の設定をKBから復元しません。
@@ -883,7 +898,7 @@ mapは構造・識別子の抜粋で、従来のLLMによる業務・設計解�
 - `--no-mint`: Codexのセッションファイルを作らずblob生成まで。
 - `--prelude-file metadata.md`: 追加資料を別blobとして先頭へ置く。二段階圧縮の対象外。
 
-[config.yaml](config.yaml) の既定値は `gpt-6.1-sol / high`、最大12並列、map予算10K、
+[config.yaml](config.yaml) の既定値は `gpt-6.1-sol / high`、1アカウントあたり3並列、map予算10K、
 **ドメイン窓（窓の数は自動計算・1窓300K以下）**、**二次圧縮なし**です。ディレクトリ単位（`windows.mode: directory`）の
 一次パック予算は150Kです。
 `gpt-6.1-sol` はコンテキスト長が2倍(500K)なので、このモデルのときは config/既定値由来の
