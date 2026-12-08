@@ -1,5 +1,5 @@
 # Target input size for every first-stage blob, including repository-map.txt.
-# Token budgets here are doubled automatically for gpt-6.1-sol (see kb_api.CONTEXT_SCALE).
+# Token budgets here are doubled automatically for gpt-6.2-sol (see kb_api.CONTEXT_SCALE).
 chunk_tokens: 150000
 map_tokens: 10000
 
@@ -23,7 +23,7 @@ two_stage:
   token_budget: 150000
 
 # Used by both v2 compaction (repository map generation has no LLM).
-model: gpt-6.1-sol
+model: gpt-6.2-sol
 effort: high
 
 # Operational tuning. Parallel compactions = workers_per_account x the accounts the RR endpoint's

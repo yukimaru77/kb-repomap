@@ -23,7 +23,7 @@ class ConfigTest(unittest.TestCase):
         self.assertIsNone(config["workers"])
         self.assertEqual(config["workers_per_account"], 3)
         self.assertEqual(config["map_tokens"], 10000)
-        self.assertEqual(config["model"], "gpt-6.1-sol")
+        self.assertEqual(config["model"], "gpt-6.2-sol")
         self.assertEqual(config["effort"], "high")
 
     def test_omitted_two_stage_config_is_disabled(self):
@@ -45,7 +45,7 @@ class ConfigTest(unittest.TestCase):
     def test_cli_enables_only_requested_grouping_and_still_mints(self):
         cases = [
             ([], None),
-            # config model gpt-6.1-sol has a doubled context window, so 150000 becomes 300000.
+            # config model gpt-6.2-sol has a doubled context window, so 150000 becomes 300000.
             (["--two-stage"], ["--budget-tokens", "300000"]),
             (["--second-stage-count", "3"], ["--blob-count", "3"]),
             (["--second-stage-budget-tokens", "90000"], ["--budget-tokens", "90000"]),
@@ -155,6 +155,7 @@ class ConfigTest(unittest.TestCase):
 
     def test_context_scale(self):
         self.assertEqual(kb_repo_url.kb_api.context_scale("gpt-6.1-sol"), 2)
+        self.assertEqual(kb_repo_url.kb_api.context_scale("gpt-6.2-sol"), 2)
         self.assertEqual(kb_repo_url.kb_api.context_scale("gpt-6-sol"), 1)
 
     def test_reads_edited_yaml_without_pyyaml(self):

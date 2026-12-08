@@ -8,11 +8,11 @@ from concurrent.futures import ThreadPoolExecutor
 from http.client import IncompleteRead
 
 COMPACTION_TYPES = {"compaction", "compaction_summary", "context_compaction"}
-DEFAULT_MODEL = "gpt-6.1-sol"
+DEFAULT_MODEL = "gpt-6.2-sol"
 DEFAULT_EFFORT = "high"
-# Models whose context window is twice the usual one (gpt-6.1-sol: 500K vs 272K).
+# Models whose context window is twice the usual one (500K vs 272K).
 # Token budgets taken from config or defaults are multiplied by this; explicit CLI values are not.
-CONTEXT_SCALE = {"gpt-6.1-sol": 2}
+CONTEXT_SCALE = {"gpt-6.1-sol": 2, "gpt-6.2-sol": 2}
 
 
 def context_scale(model):

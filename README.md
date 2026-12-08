@@ -898,10 +898,10 @@ mapは構造・識別子の抜粋で、従来のLLMによる業務・設計解�
 - `--no-mint`: Codexのセッションファイルを作らずblob生成まで。
 - `--prelude-file metadata.md`: 追加資料を別blobとして先頭へ置く。二段階圧縮の対象外。
 
-[config.yaml](config.yaml) の既定値は `gpt-6.1-sol / high`、1アカウントあたり3並列、map予算10K、
+[config.yaml](config.yaml) の既定値は `gpt-6.2-sol / high`、1アカウントあたり3並列、map予算10K、
 **ドメイン窓（窓の数は自動計算・1窓300K以下）**、**二次圧縮なし**です。ディレクトリ単位（`windows.mode: directory`）の
 一次パック予算は150Kです。
-`gpt-6.1-sol` はコンテキスト長が2倍(500K)なので、このモデルのときは config/既定値由来の
+`gpt-6.1-sol`・`gpt-6.2-sol` はコンテキスト長が2倍(500K)なので、このモデルのときは config/既定値由来の
 token予算(`chunk_tokens`・`map_tokens`・`two_stage.token_budget`・`merge-old`/`build` の既定値)を
 自動で2倍にします(`kb_api.CONTEXT_SCALE`)。CLIで明示した値はそのまま使います。
 
