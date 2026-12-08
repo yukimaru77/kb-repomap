@@ -118,6 +118,10 @@ def start(args, config):
         # Resolve before chdir: Claude and the seed writer must use the same
         # directory even when the caller supplies a relative config path.
         child_env["CLAUDE_CONFIG_DIR"] = str(Path(child_env["CLAUDE_CONFIG_DIR"]).expanduser().resolve())
+    if getattr(args, "session_only", False):
+        session_id, transcript_path = seed_new_session(workspace, context, env=child_env)
+        print(json.dumps({"session_id": session_id, "transcript_path": str(transcript_path)}, ensure_ascii=False))
+        return
     options = args.claude_args[:args.claude_args.index("--")] if "--" in args.claude_args else args.claude_args
     if "--no-session-persistence" in options:
         raise ValueError("Local Claude KB history requires a persistent session; "
